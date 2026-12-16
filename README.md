@@ -1,6 +1,6 @@
 # RazerConfig · Universal Razer Mouse Configuration Tool
 
-**下载与功能说明：** [v1.0.3 最新发布](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3) · [传感器与高级功能指南](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3#传感器与高级功能指南)。先用原厂固件检查基础功能；高级传感器项由设备回报能力门控。
+**下载与功能说明：** [v1.0.3 最新发布](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3) · [传感器与高级功能指南](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3#传感器与高级功能指南)。先用原厂固件检查基础功能；高级传感器项由设备回报能力门控。 独立实验固件：[毒蝰 V3 Pro](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.16.00-r4) · [炼狱蝰蛇 V3 有线](https://github.com/qimosakuyu/DeathAdderV3WiredFirmwareTools/releases/tag/v1.03.00-r4)。
 
 > **未实机测试免责声明 / Untested on Real Hardware Disclaimer**
 >
