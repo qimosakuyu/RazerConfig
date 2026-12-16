@@ -28,9 +28,13 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
             r[1] = 2;
             r[9] = 0xaa; r[12] = 0xfc;
         } else if (reply == 14) {
-        /* P1-Astra: Short/truncated reply (r[6] < t[6]) on status=2 must be rejected */
+        /* P1-Astra: Short/truncated reply (r[6] < minReplyLen) on status=2 must be rejected with status=-1 */
         r[1] = 2;
         r[6] = 1;
+    } else if (reply == 15) {
+        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request) must be accepted */
+        r[1] = 2;
+        r[6] = 10;
     } else {
             r[1] = 4;
         }
@@ -54,9 +58,13 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         r[1] = 2;
         r[2] = (sent[2] == MOUSE_TX) ? RECEIVER_TX : MOUSE_TX;
     } else if (reply == 14) {
-        /* P1-Astra: Short/truncated reply (r[6] < t[6]) on status=2 must be rejected */
+        /* P1-Astra: Short/truncated reply (r[6] < minReplyLen) on status=2 must be rejected with status=-1 */
         r[1] = 2;
         r[6] = 1;
+    } else if (reply == 15) {
+        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request) must be accepted */
+        r[1] = 2;
+        r[6] = 10;
     } else {
         r[1] = reply == 4 ? 4 : reply == 5 ? 5 : 2;
         if (reply == 0) { r[9] = 0xaa; r[12] = 0xfc; }
@@ -186,15 +194,24 @@ int main(void) {
                 return 23;
             }
         }
-        /* P1-Astra: Truncated reply (r[6] < len) must be rejected */
+        /* P1-Astra: Truncated reply (r[6] < minReplyLen) rejected AND lastCommandStatus() == -1 (never 2!) */
         activePid = 0x00C0; activeDev = lookupRazerDevice(0x00C0); activeTx = MOUSE_TX;
         packets = 0; reply = 14;
-        if (mouseVersion(out)) {
-            puts("FAIL: truncated reply accepted");
+        if (mouseVersion(out) || lastCommandStatus() != -1) {
+            puts("FAIL: truncated reply accepted or kept status=2");
             return 24;
+        }
+        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B req) accepted cleanly */
+        packets = 0; reply = 15;
+        {
+            BYTE sreq[80] = {1};
+            if (!command(4, 0x86, sreq, 80, out) || lastCommandStatus() != 2) {
+                puts("FAIL: valid shorter 04:86 reply rejected");
+                return 25;
+            }
         }
         activeTx = MOUSE_TX;
     }
-    puts("PASS 7 multi-device TXID probing, unknown read-only, short-reply & 0xFF isolation checks.");
+    puts("PASS 8 multi-device TXID probing, unknown read-only, short-reply status=-1 & 0xFF isolation checks.");
     return 0;
 }
