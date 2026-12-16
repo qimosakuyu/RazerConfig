@@ -207,6 +207,7 @@ static BYTE packetXor(const BYTE *p) {
 static int minReplyLen(int cls, int cmd, int reqLen) {
     if (cls == 0x00 && (cmd == 0x81 || cmd == 0xc0)) return 2;
     if (cls == 0x00 && cmd == 0x87) return 4;
+    if (cls == 0x00 && cmd == 0x93) return 8;
     if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
     if (cls == 0x0b && cmd == 0x86) return 4;
     if (cls == 0x04 && cmd == 0x85) return 5;
@@ -258,14 +259,18 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
             if (matched && replyStatus) *replyStatus = r[1];
             if (matched && cls == 0x0b && cmd == 0x86 &&
                 r[1] == 3 && r[9] == 0xbb) {
-                /* v1.15.09 explicit SPI BUSY: lock was not acquired, safe to retry this attempt. */
+                /* P1-Astra: Only treat 0B:86 0xBB as retryable BUSY when declared length is valid (4..80). */
+                if (r[6] < 4 || r[6] > ARG_BYTES) {
+                    if (replyStatus) *replyStatus = -1;
+                    return 0;
+                }
                 if (replyStatus) *replyStatus = 1;
                 busyReply = 1;
                 break;
             }
             if (matched && r[1] == 2) {
-                /* P1-Astra: Reject truncated replies per-command AND clear replyStatus to -1 (never leave status=2). */
-                if (r[6] < (BYTE)minReplyLen(cls, cmd, len)) {
+                /* P1-Astra: Enforce minReplyLen <= r[6] <= ARG_BYTES, copy ONLY r[6] declared bytes, clear status=-1 on bad length. */
+                if (r[6] > ARG_BYTES || r[6] < (BYTE)minReplyLen(cls, cmd, len)) {
                     if (replyStatus) *replyStatus = -1;
                     return 0;
                 }
@@ -275,7 +280,7 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                     if (replyStatus && !memcmp(r + 9, t + 9, 4)) *replyStatus = 5;
                     return 0;
                 }
-                if (out) memcpy(out, r + 9, ARG_BYTES);
+                if (out && r[6] > 0) memcpy(out, r + 9, r[6]);
                 return 1;
             }
             if (matched && r[1] != 1) break;
