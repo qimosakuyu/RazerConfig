@@ -1,0 +1,572 @@
+/* Win32 HID feature transport for Razer gaming mice (VID 0x1532). */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <string.h>
+#include <wchar.h>
+#include <stdio.h>
+#include "devices.h"
+
+enum {
+    REPORT_BYTES = 91,
+    ARG_BYTES = 80,
+    MOUSE_TX = 0x1f,
+    ALT_MOUSE_TX = 0x3f,
+    RECEIVER_TX = 0xff,
+    DEVICE_LIMIT = 32
+};
+
+typedef struct {
+    DWORD cbSize;
+    GUID InterfaceClassGuid;
+    DWORD Flags;
+    ULONG_PTR Reserved;
+} ViperInterface;
+
+typedef struct {
+    DWORD cbSize;
+    GUID ClassGuid;
+    DWORD DevInst;
+    ULONG_PTR Reserved;
+} ViperDevInfo;
+
+typedef struct {
+    GUID fmtid;
+    DWORD pid;
+} ViperDevPropKey;
+
+typedef struct {
+    ULONG size;
+    USHORT vendor, product, version;
+} ViperAttributes;
+
+typedef struct {
+    USHORT usage, page, inputLen, outputLen, featureLen;
+    USHORT reserved[17];
+    USHORT links, inBtns, inVals, inData, outBtns, outVals, outData;
+    USHORT featBtns, featVals, featData;
+} ViperCaps;
+
+typedef void (WINAPI *HidGuidFn)(GUID *);
+typedef BOOLEAN (WINAPI *HidAttrFn)(HANDLE, ViperAttributes *);
+typedef BOOLEAN (WINAPI *HidPreparsedFn)(HANDLE, void **);
+typedef BOOLEAN (WINAPI *HidFreeFn)(void *);
+typedef LONG (WINAPI *HidCapsFn)(void *, ViperCaps *);
+typedef BOOLEAN (WINAPI *HidReportFn)(HANDLE, void *, ULONG);
+typedef HANDLE (WINAPI *SetupListFn)(const GUID *, LPCWSTR, HWND, DWORD);
+typedef BOOL (WINAPI *SetupEnumFn)(HANDLE, void *, const GUID *, DWORD, ViperInterface *);
+typedef BOOL (WINAPI *SetupDetailFn)(HANDLE, ViperInterface *, void *, DWORD, DWORD *, ViperDevInfo *);
+typedef BOOL (WINAPI *SetupDestroyFn)(HANDLE);
+typedef HANDLE (WINAPI *SetupCreateFn)(const GUID *, HWND);
+typedef BOOL (WINAPI *SetupOpenIfaceFn)(HANDLE, LPCWSTR, DWORD, ViperInterface *);
+typedef BOOL (WINAPI *SetupGetPropFn)(HANDLE, const ViperDevInfo *, const ViperDevPropKey *, DWORD *, BYTE *, DWORD, DWORD *, DWORD);
+
+static struct {
+    HMODULE hid, setup;
+    HidGuidFn guid;
+    HidAttrFn attributes;
+    HidPreparsedFn preparsed;
+    HidFreeFn freePreparsed;
+    HidCapsFn caps;
+    HidReportFn set, get;
+    SetupListFn list;
+    SetupEnumFn enumerate;
+    SetupDetailFn detail;
+    SetupDestroyFn destroy;
+    SetupCreateFn createList;
+    SetupOpenIfaceFn openIface;
+    SetupGetPropFn getProp;
+    int ready;
+} api;
+
+static CRITICAL_SECTION guard;
+static LONG guardState;
+static HANDLE active = INVALID_HANDLE_VALUE;
+static int activePid, activeTx = MOUSE_TX, lastStatus = -1, deviceCount;
+static const RazerDeviceInfo *activeDev;
+static int discoveredPids[DEVICE_LIMIT];
+static int discoveredProbed[DEVICE_LIMIT];
+static wchar_t discoveredIdentities[DEVICE_LIMIT][128];
+wchar_t deviceNames[DEVICE_LIMIT][128];
+wchar_t devicePaths[DEVICE_LIMIT][512];
+
+static void enterTransport(void) {
+    while (InterlockedCompareExchange(&guardState, 1, 0) == 1) Sleep(0);
+    if (guardState == 1) {
+        InitializeCriticalSection(&guard);
+        InterlockedExchange(&guardState, 2);
+    }
+    EnterCriticalSection(&guard);
+}
+
+static int loadApi(void) {
+    if (api.ready) return 1;
+    api.hid = LoadLibraryW(L"hid.dll");
+    api.setup = LoadLibraryW(L"setupapi.dll");
+    if (!api.hid || !api.setup) goto fail;
+    api.guid = (HidGuidFn)(void *)GetProcAddress(api.hid, "HidD_GetHidGuid");
+    api.attributes = (HidAttrFn)(void *)GetProcAddress(api.hid, "HidD_GetAttributes");
+    api.preparsed = (HidPreparsedFn)(void *)GetProcAddress(api.hid, "HidD_GetPreparsedData");
+    api.freePreparsed = (HidFreeFn)(void *)GetProcAddress(api.hid, "HidD_FreePreparsedData");
+    api.caps = (HidCapsFn)(void *)GetProcAddress(api.hid, "HidP_GetCaps");
+    api.set = (HidReportFn)(void *)GetProcAddress(api.hid, "HidD_SetFeature");
+    api.get = (HidReportFn)(void *)GetProcAddress(api.hid, "HidD_GetFeature");
+    api.list = (SetupListFn)(void *)GetProcAddress(api.setup, "SetupDiGetClassDevsW");
+    api.enumerate = (SetupEnumFn)(void *)GetProcAddress(api.setup, "SetupDiEnumDeviceInterfaces");
+    api.detail = (SetupDetailFn)(void *)GetProcAddress(api.setup, "SetupDiGetDeviceInterfaceDetailW");
+    api.destroy = (SetupDestroyFn)(void *)GetProcAddress(api.setup, "SetupDiDestroyDeviceInfoList");
+    api.createList = (SetupCreateFn)(void *)GetProcAddress(api.setup, "SetupDiCreateDeviceInfoList");
+    api.openIface = (SetupOpenIfaceFn)(void *)GetProcAddress(api.setup, "SetupDiOpenDeviceInterfaceW");
+    api.getProp = (SetupGetPropFn)(void *)GetProcAddress(api.setup, "SetupDiGetDevicePropertyW");
+    api.ready = api.guid && api.attributes && api.preparsed && api.freePreparsed &&
+                api.caps && api.set && api.get && api.list && api.enumerate &&
+                api.detail && api.destroy;
+    if (api.ready) return 1;
+fail:
+    if (api.hid) { FreeLibrary(api.hid); api.hid = NULL; }
+    if (api.setup) { FreeLibrary(api.setup); api.setup = NULL; }
+    return 0;
+}
+
+/* Zero desired access allows HidD_SetFeature / HidD_GetFeature without
+   requiring exclusive read/write permissions on HID collections. */
+static HANDLE openFeature(const wchar_t *path) {
+    return CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                       OPEN_EXISTING, 0, NULL);
+}
+
+static int compatible(HANDLE h) {
+    ViperAttributes attr = { sizeof(attr), 0, 0, 0 };
+    void *pp = NULL;
+    ViperCaps caps;
+    int pid = 0;
+    if (!api.attributes(h, &attr) || attr.vendor != 0x1532 || attr.product == 0) return 0;
+    if (!api.preparsed(h, &pp)) return 0;
+    if (api.caps(pp, &caps) == 0x00110000 && caps.featureLen == REPORT_BYTES) {
+        if (findKnownRazerDevice(attr.product)) {
+            pid = attr.product;
+        } else {
+            int nonMouse = (caps.page == 0x01 && caps.usage == 0x06) ||
+                           (caps.page == 0x0C) ||
+                           (caps.page == 0x01 && caps.usage == 0x80);
+            if (!nonMouse) pid = attr.product;
+        }
+    }
+    api.freePreparsed(pp);
+    return pid;
+}
+
+static int interfaceIdentity(const wchar_t *path, wchar_t outId[128]) {
+    static const ViperDevPropKey propContainer = {
+        {0x8c7ed206, 0x3f8a, 0x4827, {0xb3, 0xab, 0xae, 0x9e, 0x1f, 0xae, 0xfc, 0x6c}}, 2
+    };
+    static const ViperDevPropKey propParent = {
+        {0x4340a6c5, 0x93fa, 0x4706, {0x97, 0x2c, 0x7b, 0x64, 0x80, 0x08, 0xa5, 0xa7}}, 8
+    };
+    HANDLE set;
+    ViperInterface iface = {0};
+    ViperDevInfo node = {0};
+    DWORD size = 0, type = 0;
+    int ok = 0;
+    outId[0] = 0;
+    if (!api.createList || !api.openIface || !api.getProp) return 0;
+    set = api.createList(NULL, NULL);
+    if (set == INVALID_HANDLE_VALUE) return 0;
+    iface.cbSize = sizeof(iface);
+    node.cbSize = sizeof(node);
+    if (api.openIface(set, path, 0, &iface)) {
+        GUID cid = {0}, zero = {0};
+        wchar_t parent[124] = {0};
+        api.detail(set, &iface, NULL, 0, &size, &node);
+        if (api.getProp(set, &node, &propContainer, &type, (BYTE *)&cid, sizeof(cid), &size, 0) &&
+            type == 13 && size == sizeof(cid) && memcmp(&cid, &zero, sizeof(zero)) != 0) {
+            _snwprintf(outId, 127, L"C:%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X",
+                       (unsigned long)cid.Data1, cid.Data2, cid.Data3,
+                       cid.Data4[0], cid.Data4[1], cid.Data4[2], cid.Data4[3],
+                       cid.Data4[4], cid.Data4[5], cid.Data4[6], cid.Data4[7]);
+            outId[127] = 0;
+            ok = 1;
+        } else if (api.getProp(set, &node, &propParent, &type, (BYTE *)parent, sizeof(parent) - sizeof(wchar_t), &size, 0) &&
+                   type == 18 && parent[0]) {
+            parent[123] = 0;
+            _snwprintf(outId, 127, L"P:%ls", parent);
+            outId[127] = 0;
+            ok = 1;
+        }
+    }
+    api.destroy(set);
+    return ok;
+}
+
+static BYTE packetXor(const BYTE *p) {
+    int j;
+    BYTE v = 0;
+    for (j = 3; j <= 88; ++j) v ^= p[j];
+    return v;
+}
+
+static int matches(const BYTE *r, const BYTE *t) {
+    return r[0] == 0 && r[2] == t[2] && r[7] == t[7] &&
+           r[8] == t[8] && r[89] == packetXor(r);
+}
+
+static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
+                          int len, BYTE *out, int *replyStatus) {
+    BYTE t[REPORT_BYTES] = {0}, r[REPORT_BYTES];
+    int attempt, poll, matched, readOnly;
+    if (replyStatus) *replyStatus = -1;
+    /* Snapshot the payload first: a caller may reuse its reply buffer. */
+    if (len > 0 && len <= ARG_BYTES && args) memcpy(t + 9, args, len);
+    if (out) memset(out, 0, ARG_BYTES);
+    if (h == INVALID_HANDLE_VALUE || len < 0 || len > ARG_BYTES ||
+        (len && !args) || (unsigned)cls > 255 || (unsigned)cmd > 255) return 0;
+    readOnly = (cmd & 0x80) != 0;
+    if (cls == 0x0b && cmd == 0x86) {
+        if (len != 4 || (t[9] != 1 && t[9] != 2)) return 0;
+        readOnly = t[9] == 2;
+    }
+    t[2] = (BYTE)txid; t[6] = (BYTE)len; t[7] = (BYTE)cls; t[8] = (BYTE)cmd;
+    t[89] = packetXor(t);
+    for (attempt = 0; attempt < 3; ++attempt) {
+        int busyReply = 0;
+        if (!api.set(h, t, REPORT_BYTES)) return 0;
+        Sleep(attempt ? 65 : 30);
+        matched = 0;
+        for (poll = 0; poll < 5; ++poll) {
+            memset(r, 0, sizeof(r));
+            if (!api.get(h, r, REPORT_BYTES)) return 0;
+            matched = matches(r, t);
+            if (matched && replyStatus) *replyStatus = r[1];
+            if (matched && cls == 0x0b && cmd == 0x86 &&
+                r[1] == 3 && r[9] == 0xbb) {
+                /* v1.15.09 explicit SPI BUSY: lock was not acquired, safe to retry this attempt. */
+                if (replyStatus) *replyStatus = 1;
+                busyReply = 1;
+                break;
+            }
+            if (matched && r[1] == 2) {
+                if (cls == 0x0b && cmd == 0x86 &&
+                    (r[9] != 0xaa || r[10] != t[10] || r[11] != t[11])) {
+                    /* Stock dispatchers echo unchanged arguments as success. */
+                    if (replyStatus && !memcmp(r + 9, t + 9, 4)) *replyStatus = 5;
+                    return 0;
+                }
+                if (out) memcpy(out, r + 9, ARG_BYTES);
+                return 1;
+            }
+            if (matched && r[1] != 1) break;
+            Sleep(15);
+        }
+        /* For writes, ONLY retry when this exact attempt returned explicit BUSY
+           (proving the write did not execute). Any timeout/unknown stops immediately. */
+        if (busyReply) continue;
+        if (!readOnly) break;
+        if (matched && r[1] != 1 && r[1] != 4) break;
+    }
+    return 0;
+}
+
+static int exchange(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
+                    int len, BYTE *out) {
+    int status = -1;
+    int ok = exchangeStatus(h, txid, cls, cmd, args, len, out, &status);
+    lastStatus = status;
+    return ok;
+}
+
+static int buildTxCandidates(const RazerDeviceInfo *dev, int candidates[3]) {
+    int n = 0;
+    int defTx = dev ? dev->defaultTx : MOUSE_TX;
+    candidates[n++] = defTx;
+    if (defTx != MOUSE_TX) candidates[n++] = MOUSE_TX;
+    if (defTx != ALT_MOUSE_TX) candidates[n++] = ALT_MOUSE_TX;
+    return n;
+}
+
+static int respondsOnTx(HANDLE h, int tx) {
+    BYTE zeros[4] = {0};
+    return exchange(h, tx, 0, 0x81, zeros, 2, NULL) ||
+           exchange(h, tx, 0, 0x87, zeros, 4, NULL);
+}
+
+/* Auto-probe activeTx using 00:81 (with 00:87 fallback). Never uses 0xFF (RECEIVER_TX). */
+static int probeActiveTx(HANDLE h, const RazerDeviceInfo *dev, int *foundTx) {
+    int candidates[3], count, i;
+    count = buildTxCandidates(dev, candidates);
+    for (i = 0; i < count; ++i) {
+        int tx = candidates[i];
+        if (respondsOnTx(h, tx)) {
+            if (foundTx) *foundTx = tx;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int receiverResponds(HANDLE h) {
+    return respondsOnTx(h, RECEIVER_TX);
+}
+
+static int probeInterfaceRank(HANDLE h, const RazerDeviceInfo *dev) {
+    if (probeActiveTx(h, dev, NULL)) return 2;
+    if (dev && dev->hasReceiver && receiverResponds(h)) return 1;
+    return 0;
+}
+
+static void formatDisplayName(wchar_t out[128], int pid, const wchar_t *path) {
+    const RazerDeviceInfo *known = findKnownRazerDevice(pid);
+    const wchar_t *instance, *end;
+    wchar_t id[80];
+    size_t n;
+    /* Preserve the PnP instance fragment so equal-model choices look distinct. */
+    instance = wcschr(path, L'#');
+    if (instance) instance = wcschr(instance + 1, L'#');
+    instance = instance ? instance + 1 : path;
+    end = wcschr(instance, L'#');
+    n = end ? (size_t)(end - instance) : wcslen(instance);
+    if (n >= 80) n = 79;
+    memcpy(id, instance, n * sizeof(wchar_t));
+    id[n] = 0;
+    if (known) _snwprintf(out, 127, L"%ls  %ls", known->name, id);
+    else _snwprintf(out, 127, L"Razer Mouse (0x%04X)  %ls", pid, id);
+    out[127] = 0;
+}
+
+static void addInterface(const wchar_t *path) {
+    HANDLE h;
+    int pid, i, dupIdx = -1;
+    wchar_t pnpId[128];
+    const RazerDeviceInfo *dev;
+    if (!path || wcslen(path) >= 512) return;
+    for (i = 0; i < deviceCount; ++i)
+        if (!_wcsicmp(devicePaths[i], path)) return;
+    {
+        wchar_t upper[512];
+        lstrcpynW(upper, path, 512);
+        CharUpperBuffW(upper, lstrlenW(upper));
+        if (!wcsstr(upper, L"VID_1532")) return;
+    }
+    h = openFeature(path);
+    if (h == INVALID_HANDLE_VALUE) return;
+    pid = compatible(h);
+    if (!pid) { CloseHandle(h); return; }
+    dev = lookupRazerDevice(pid);
+    if (interfaceIdentity(path, pnpId) && pnpId[0]) {
+        for (i = 0; i < deviceCount; ++i) {
+            if (discoveredPids[i] == pid && discoveredIdentities[i][0] &&
+                !_wcsicmp(discoveredIdentities[i], pnpId)) {
+                dupIdx = i;
+                break;
+            }
+        }
+    }
+    if (dupIdx >= 0) {
+        int rankNew = probeInterfaceRank(h, dev);
+        if (discoveredProbed[dupIdx] < 0) {
+            HANDLE hOld = openFeature(devicePaths[dupIdx]);
+            if (hOld != INVALID_HANDLE_VALUE) {
+                discoveredProbed[dupIdx] = probeInterfaceRank(hOld, dev);
+                CloseHandle(hOld);
+            } else {
+                discoveredProbed[dupIdx] = 0;
+            }
+        }
+        CloseHandle(h);
+        if (rankNew > discoveredProbed[dupIdx]) {
+            lstrcpyW(devicePaths[dupIdx], path);
+            formatDisplayName(deviceNames[dupIdx], pid, path);
+            discoveredProbed[dupIdx] = rankNew;
+        }
+        return;
+    }
+    CloseHandle(h);
+    if (deviceCount >= DEVICE_LIMIT) return;
+    formatDisplayName(deviceNames[deviceCount], pid, path);
+    lstrcpyW(devicePaths[deviceCount], path);
+    lstrcpynW(discoveredIdentities[deviceCount], pnpId, 128);
+    discoveredPids[deviceCount] = pid;
+    discoveredProbed[deviceCount] = -1;
+    ++deviceCount;
+}
+
+int discover(void) {
+    GUID guid;
+    HANDLE list;
+    DWORD i;
+    int count;
+    enterTransport();
+    deviceCount = 0;
+    if (!loadApi()) goto done;
+    api.guid(&guid);
+    list = api.list(&guid, NULL, NULL, 0x12); /* PRESENT | DEVICEINTERFACE */
+    if (list == INVALID_HANDLE_VALUE) goto done;
+    for (i = 0; ; ++i) {
+        ViperInterface iface = { 0 };
+        BYTE *detail;
+        DWORD size = 0;
+        iface.cbSize = sizeof(iface);
+        if (!api.enumerate(list, NULL, &guid, i, &iface)) break;
+        api.detail(list, &iface, NULL, 0, &size, NULL);
+        if (size < 6 || size > 65536) continue;
+        detail = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, size);
+        if (!detail) break;
+        *(DWORD *)detail = sizeof(void *) == 8 ? 8 : 6;
+        if (api.detail(list, &iface, detail, size, NULL, NULL))
+            addInterface((const wchar_t *)(detail + sizeof(DWORD)));
+        HeapFree(GetProcessHeap(), 0, detail);
+    }
+    api.destroy(list);
+done:
+    count = deviceCount;
+    LeaveCriticalSection(&guard);
+    return count;
+}
+
+/* One read-only probe. Only a matching ACK proves register access.
+   BUSY (status 1), timeout (4), or malformed reply stay inconclusive (-1). */
+int probeSensorHook(void) {
+    BYTE args[4] = {2, 13, 0x48, 0};
+    int status, ok, tx;
+    enterTransport();
+    tx = activeTx ? activeTx : MOUSE_TX;
+    ok = exchangeStatus(active, tx, 11, 0x86, args, 4, NULL, &status);
+    lastStatus = status;
+    LeaveCriticalSection(&guard);
+    if (ok) return 1;
+    return status == 5 ? 0 : -1;
+}
+
+int discoveredPid(int index) {
+    int p;
+    enterTransport();
+    p = (index >= 0 && index < deviceCount) ? discoveredPids[index] : 0;
+    LeaveCriticalSection(&guard);
+    return p;
+}
+
+static const RazerDeviceInfo *currentDeviceInfoUnlocked(void) {
+    if (activeDev) return activeDev;
+    return activePid ? lookupRazerDevice(activePid) : NULL;
+}
+
+const RazerDeviceInfo *activeDeviceInfo(void) {
+    const RazerDeviceInfo *dev;
+    enterTransport();
+    dev = currentDeviceInfoUnlocked();
+    LeaveCriticalSection(&guard);
+    return dev;
+}
+
+int lastCommandStatus(void) {
+    int st;
+    enterTransport();
+    st = lastStatus;
+    LeaveCriticalSection(&guard);
+    return st;
+}
+
+static void closeActive(void) {
+    if (active != INVALID_HANDLE_VALUE) CloseHandle(active);
+    active = INVALID_HANDLE_VALUE;
+    activePid = 0;
+    activeTx = MOUSE_TX;
+    activeDev = NULL;
+    lastStatus = -1;
+}
+
+int bindDevice(int index) {
+    HANDLE h;
+    int pid, tx = MOUSE_TX, result = 0;
+    const RazerDeviceInfo *dev;
+    enterTransport();
+    closeActive();
+    if (index < 0 || index >= deviceCount) goto done;
+    h = openFeature(devicePaths[index]);
+    if (h == INVALID_HANDLE_VALUE) goto done;
+    pid = compatible(h);
+    if (pid) {
+        dev = lookupRazerDevice(pid);
+        if (probeActiveTx(h, dev, &tx)) {
+            active = h;
+            activePid = pid;
+            activeTx = tx;
+            activeDev = dev;
+            result = 1;
+        } else if (dev->hasReceiver && receiverResponds(h)) {
+            active = h;
+            activePid = pid;
+            activeTx = dev->defaultTx ? dev->defaultTx : MOUSE_TX;
+            activeDev = dev;
+            result = 1;
+        } else {
+            CloseHandle(h);
+        }
+    } else {
+        CloseHandle(h);
+    }
+done:
+    LeaveCriticalSection(&guard);
+    return result;
+}
+
+int connectedPid(void) {
+    int pid;
+    enterTransport();
+    pid = activePid;
+    LeaveCriticalSection(&guard);
+    return pid;
+}
+
+void disconnectDevice(void) {
+    enterTransport();
+    closeActive();
+    LeaveCriticalSection(&guard);
+}
+
+int command(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]) {
+    int ok, tx;
+    enterTransport();
+    tx = activeTx ? activeTx : MOUSE_TX;
+    ok = exchange(active, tx, cls, cmd, args, len, out);
+    LeaveCriticalSection(&guard);
+    return ok;
+}
+
+int receiverCommand(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]) {
+    int ok = 0;
+    const RazerDeviceInfo *dev;
+    enterTransport();
+    dev = currentDeviceInfoUnlocked();
+    if (dev && dev->hasReceiver)
+        ok = exchange(active, RECEIVER_TX, cls, cmd, args, len, out);
+    else {
+        if (out) memset(out, 0, ARG_BYTES);
+        lastStatus = 0;
+    }
+    LeaveCriticalSection(&guard);
+    return ok;
+}
+
+static int version(int isReceiver, BYTE *out) {
+    BYTE zeros[4] = {0};
+    int txid;
+    int ok = 0;
+    const RazerDeviceInfo *dev;
+    enterTransport();
+    dev = currentDeviceInfoUnlocked();
+    txid = isReceiver ? RECEIVER_TX : (activeTx ? activeTx : MOUSE_TX);
+    if (out) memset(out, 0, ARG_BYTES);
+    if (!isReceiver || (dev && dev->hasReceiver)) {
+        if (exchange(active, txid, 0, 0x87, zeros, 4, out)) {
+            if (out) out[79] = 1;
+            ok = 1;
+        } else if (exchange(active, txid, 0, 0x81, zeros, 2, out)) {
+            if (out) { out[2] = 0; out[79] = 0; }
+            ok = 1;
+        }
+    }
+    LeaveCriticalSection(&guard);
+    return ok;
+}
+
+int mouseVersion(unsigned char out[80]) { return version(0, out); }
+int receiverVersion(unsigned char out[80]) { return version(1, out); }
