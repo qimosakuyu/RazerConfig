@@ -27,7 +27,11 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         if (sent[2] == mockOnlyTx) {
             r[1] = 2;
             r[9] = 0xaa; r[12] = 0xfc;
-        } else {
+        } else if (reply == 14) {
+        /* P1-Astra: Short/truncated reply (r[6] < t[6]) on status=2 must be rejected */
+        r[1] = 2;
+        r[6] = 1;
+    } else {
             r[1] = 4;
         }
     } else if (reply == 8) {
@@ -49,6 +53,10 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         /* P0-01: Cross-TXID reply must be rejected */
         r[1] = 2;
         r[2] = (sent[2] == MOUSE_TX) ? RECEIVER_TX : MOUSE_TX;
+    } else if (reply == 14) {
+        /* P1-Astra: Short/truncated reply (r[6] < t[6]) on status=2 must be rejected */
+        r[1] = 2;
+        r[6] = 1;
     } else {
         r[1] = reply == 4 ? 4 : reply == 5 ? 5 : 2;
         if (reply == 0) { r[9] = 0xaa; r[12] = 0xfc; }
@@ -168,8 +176,25 @@ int main(void) {
             puts("FAIL: receiverResponds failed when 0xFF replied");
             return 22;
         }
+        /* P1-Astra: Unknown PID (0x00FF) refuses writes at transport layer (status 5, 0 packets sent) */
+        activePid = 0x00FF; activeDev = lookupRazerDevice(0x00FF); activeTx = MOUSE_TX;
+        packets = 0; reply = 11;
+        {
+            BYTE wargs[2] = {0, 1};
+            if (command(0, 0x40, wargs, 2, out) || packets != 0 || lastCommandStatus() != 5) {
+                puts("FAIL: unknown PID allowed write command");
+                return 23;
+            }
+        }
+        /* P1-Astra: Truncated reply (r[6] < len) must be rejected */
+        activePid = 0x00C0; activeDev = lookupRazerDevice(0x00C0); activeTx = MOUSE_TX;
+        packets = 0; reply = 14;
+        if (mouseVersion(out)) {
+            puts("FAIL: truncated reply accepted");
+            return 24;
+        }
         activeTx = MOUSE_TX;
     }
-    puts("PASS 5 multi-device TXID probing, activeTx hook & 0xFF isolation checks.");
+    puts("PASS 7 multi-device TXID probing, unknown read-only, short-reply & 0xFF isolation checks.");
     return 0;
 }

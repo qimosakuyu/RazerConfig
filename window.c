@@ -538,6 +538,10 @@ static void handleControl(int id, int event) {
     int key, row;
     if (rendering || busy) return;
     if (id == 106 && event == BN_CLICKED) {
+        if (!offline && online && !findKnownRazerDevice(state.pid)) {
+            status(tr(L"Unknown PID: read-only mode (writes disabled).", L"未知型号 PID：默认仅只读模式，禁止写入。"));
+            return;
+        }
         if (!collect()) { status(tr(L"Check the highlighted values first.", L"输入值超出范围，请先修正。")); return; }
         clearPresetRollbackFailed();
         begin(APPLY_CONFIG); return;
