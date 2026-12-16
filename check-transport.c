@@ -32,9 +32,19 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         r[1] = 2;
         r[6] = 1;
     } else if (reply == 15) {
-        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request) must be accepted */
+        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request); byte 10+ has junk that MUST NOT be copied */
         r[1] = 2;
         r[6] = 10;
+        r[19] = 0xEE;
+    } else if (reply == 16) {
+        /* P1-Astra: r[6] > 80 (81) must be rejected with status=-1 */
+        r[1] = 2;
+        r[6] = 81;
+    } else if (reply == 17) {
+        /* P1-Astra: Malformed 0B:86 BUSY (r[6]=1 < 4) must abort immediately without retrying */
+        r[1] = 3;
+        r[6] = 1;
+        r[9] = 0xbb;
     } else {
             r[1] = 4;
         }
@@ -62,9 +72,19 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         r[1] = 2;
         r[6] = 1;
     } else if (reply == 15) {
-        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request) must be accepted */
+        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request); byte 10+ has junk that MUST NOT be copied */
         r[1] = 2;
         r[6] = 10;
+        r[19] = 0xEE;
+    } else if (reply == 16) {
+        /* P1-Astra: r[6] > 80 (81) must be rejected with status=-1 */
+        r[1] = 2;
+        r[6] = 81;
+    } else if (reply == 17) {
+        /* P1-Astra: Malformed 0B:86 BUSY (r[6]=1 < 4) must abort immediately without retrying */
+        r[1] = 3;
+        r[6] = 1;
+        r[9] = 0xbb;
     } else {
         r[1] = reply == 4 ? 4 : reply == 5 ? 5 : 2;
         if (reply == 0) { r[9] = 0xaa; r[12] = 0xfc; }
@@ -201,17 +221,32 @@ int main(void) {
             puts("FAIL: truncated reply accepted or kept status=2");
             return 24;
         }
-        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B req) accepted cleanly */
+        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10) accepted & ONLY 10 bytes copied (out[10]==0) */
         packets = 0; reply = 15;
         {
             BYTE sreq[80] = {1};
-            if (!command(4, 0x86, sreq, 80, out) || lastCommandStatus() != 2) {
-                puts("FAIL: valid shorter 04:86 reply rejected");
+            if (!command(4, 0x86, sreq, 80, out) || lastCommandStatus() != 2 || out[10] != 0) {
+                puts("FAIL: valid shorter 04:86 reply rejected or copied beyond r[6]");
                 return 25;
+            }
+        }
+        /* P1-Astra: r[6] > 80 rejected with status=-1 */
+        packets = 0; reply = 16;
+        if (mouseVersion(out) || lastCommandStatus() != -1) {
+            puts("FAIL: r[6]=81 accepted");
+            return 26;
+        }
+        /* P1-Astra: Malformed 0B:86 BUSY (r[6]=1) aborts immediately without retry (packets==1, status==-1) */
+        packets = 0; reply = 17;
+        {
+            BYTE spiw[4] = {1, 0, 0x40, 0x83};
+            if (command(11, 0x86, spiw, 4, out) || packets != 1 || lastCommandStatus() != -1) {
+                puts("FAIL: malformed 0B:86 BUSY retried or wrong status");
+                return 27;
             }
         }
         activeTx = MOUSE_TX;
     }
-    puts("PASS 8 multi-device TXID probing, unknown read-only, short-reply status=-1 & 0xFF isolation checks.");
+    puts("PASS 10 multi-device TXID, unknown read-only, r[6] bounds/copy, BUSY guard & 0xFF isolation checks.");
     return 0;
 }
