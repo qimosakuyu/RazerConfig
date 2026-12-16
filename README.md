@@ -1,5 +1,7 @@
 # RazerConfig · Universal Razer Mouse Configuration Tool
 
+**下载与功能说明：** [v1.0.3 最新发布](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3) · [传感器与高级功能指南](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3#传感器与高级功能指南)。先用原厂固件检查基础功能；高级传感器项由设备回报能力门控。
+
 > **未实机测试免责声明 / Untested on Real Hardware Disclaimer**
 >
 > 当前版本已完成 MinGW-w64 GCC (`-Wall -Wextra`) 零警告构建、**184 项**离线协议/边界单测、**26 项**传输与句柄安全单测、中英文 `--selftest` 及无实机界面验收，但**尚未在真实 USB/HID 雷蛇鼠标硬件上完成全机型实机通测**。未知 `VID 0x1532` PID 默认严格**只读**，不会下发写入命令。请在使用前先备份原配置，修改板载配置或搭配自定义 livehook 固件刷写均需自担风险。
