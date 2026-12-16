@@ -204,6 +204,21 @@ static BYTE packetXor(const BYTE *p) {
     return v;
 }
 
+static int minReplyLen(int cls, int cmd, int reqLen) {
+    if (cls == 0x00 && (cmd == 0x81 || cmd == 0xc0)) return 2;
+    if (cls == 0x00 && cmd == 0x87) return 4;
+    if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
+    if (cls == 0x0b && cmd == 0x86) return 4;
+    if (cls == 0x04 && cmd == 0x85) return 5;
+    if (cls == 0x04 && cmd == 0x86) return 10;
+    if (cls == 0x02 && cmd == 0x84) return 2;
+    if (cls == 0x02 && cmd == 0x8c) return 10;
+    if (cls == 0x0b && cmd == 0x92) return 3;
+    if (cls == 0x0b && cmd == 0x93) return 5;
+    if (cls == 0x07 && (cmd == 0x83 || cmd == 0x84)) return 2;
+    return reqLen > 0 ? 1 : 0;
+}
+
 static int matches(const BYTE *r, const BYTE *t) {
     return r[0] == 0 && r[2] == t[2] && r[7] == t[7] &&
            r[8] == t[8] && r[89] == packetXor(r);
@@ -249,8 +264,11 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                 break;
             }
             if (matched && r[1] == 2) {
-                /* P1-Astra: Reject truncated/short success replies instead of zero-padding. */
-                if (len > 0 && r[6] < (BYTE)len) return 0;
+                /* P1-Astra: Reject truncated replies per-command AND clear replyStatus to -1 (never leave status=2). */
+                if (r[6] < (BYTE)minReplyLen(cls, cmd, len)) {
+                    if (replyStatus) *replyStatus = -1;
+                    return 0;
+                }
                 if (cls == 0x0b && cmd == 0x86 &&
                     (r[9] != 0xaa || r[10] != t[10] || r[11] != t[11])) {
                     /* Stock dispatchers echo unchanged arguments as success. */
