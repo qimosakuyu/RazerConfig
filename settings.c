@@ -78,7 +78,7 @@ int writeStages(Byte previous[38], Byte desired[38])
 {
     Byte fresh[38], req[80] = {0}, out[80];
     int i, size, hasStages = 0, hasStages2 = 0;
-    if (!previous || !desired || !stagesValid(desired) || !readStagesEx(fresh, &hasStages)) return 0;
+    if (!previous || !desired || !findKnownRazerDevice(connectedPid()) || !stagesValid(desired) || !readStagesEx(fresh, &hasStages)) return 0;
     if (memcmp(previous, fresh, 38)) return 0;
     if (!hasStages) {
         Byte req05[7] = {1, desired[4], desired[5], desired[6], desired[7], 0, 0};
@@ -117,7 +117,7 @@ int writeActiveStage(int stage)
 {
     Byte a[1], out[80];
     int cur;
-    if (stage < 1 || stage > 5) return 0;
+    if (stage < 1 || stage > 5 || !findKnownRazerDevice(connectedPid())) return 0;
     if (!readActiveStage(&cur)) return 0;
     if (cur == stage) return 1;
     a[0] = (Byte)stage;
@@ -560,6 +560,7 @@ int writeSetting(int key, int v)
 {
     Byte a[3] = {0}, out[80];
     int old, stored, actual;
+    if (!findKnownRazerDevice(connectedPid())) return 0;
     if (key == 14) return writeReceiverLed(v);
     if (key == 12 || key == 13) {
         int cur, next, check, reg = key == 12 ? 0x56 : 0x40;
@@ -630,7 +631,7 @@ int writeCurveThreshold(int mode, int v)
 {
     Byte a[3], out[80];
     int cur, stored;
-    if (mode < 0 || mode > 3 || v < 0 || v > CURVE_MAX_THRESHOLD) return 0;
+    if (mode < 0 || mode > 3 || v < 0 || v > CURVE_MAX_THRESHOLD || !findKnownRazerDevice(connectedPid())) return 0;
     if (!curveThresholdSelector(0, mode, &cur) || !curveThresholdSelector(1, mode, &stored)) return 0;
     if (cur == v && stored == v) return 1;
     a[0] = 1; a[1] = (Byte)mode; a[2] = (Byte)v;
@@ -645,7 +646,7 @@ int readCustomCurve(float pts[CURVE_POINTS])
 {
     Byte a[69], out[80];
     int start, chunk, i;
-    if (!pts) return 0;
+    if (!pts || !findKnownRazerDevice(connectedPid())) return 0;
     for (start = 0; start < CURVE_POINTS; start += 16) {
         chunk = CURVE_POINTS - start;
         if (chunk > 16) chunk = 16;
@@ -678,7 +679,7 @@ int writeCustomCurve(const float pts[CURVE_POINTS])
     Byte a[69], out[80];
     float verify[CURVE_POINTS];
     int start, chunk, i, prevMode = -1, ok = 0;
-    if (!pts) return 0;
+    if (!pts || !findKnownRazerDevice(connectedPid())) return 0;
     for (i = 0; i < CURVE_POINTS; i++) {
         if (!validCurveFloat(pts[i])) return 0;
     }

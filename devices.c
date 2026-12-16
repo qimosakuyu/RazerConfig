@@ -4,8 +4,8 @@
 /* Active Razer gaming mouse PIDs verified against OpenRazer's razermouse_driver.h. */
 static const RazerDeviceInfo knownDevices[] = {
     /* Viper series */
-    { 0x00E5, L"Viper V4 Pro USB",              0x1F, 45000, 8000, 0, 1, 0 },
-    { 0x00E6, L"Viper V4 Pro Wireless",         0x1F, 45000, 8000, 1, 1, 1 },
+    { 0x00E5, L"Viper V4 Pro USB",              0x1F, 50000, 8000, 0, 1, 0 },
+    { 0x00E6, L"Viper V4 Pro Wireless",         0x1F, 50000, 8000, 1, 1, 1 },
     { 0x00C0, L"Viper V3 Pro USB",              0x1F, 35000, 1000, 0, 0, 0 },
     { 0x00C1, L"Viper V3 Pro Wireless",         0x1F, 35000, 8000, 1, 1, 1 },
     { 0x00DE, L"Viper V3 Pro SE USB",           0x1F, 35000, 1000, 0, 0, 0 },
@@ -48,9 +48,9 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00AA, L"Basilisk V3 Pro USB",           0x1F, 30000, 1000, 0, 0, 0 },
     { 0x00AB, L"Basilisk V3 Pro Wireless",      0x1F, 30000, 8000, 1, 1, 1 },
     { 0x00CC, L"Basilisk V3 Pro 35K USB",       0x1F, 35000, 1000, 0, 0, 0 },
-    { 0x00CD, L"Basilisk V3 Pro 35K Wireless",  0x1F, 35000, 8000, 1, 1, 1 },
+    { 0x00CD, L"Basilisk V3 Pro 35K Wireless",  0x1F, 35000, 1000, 1, 0, 1 },
     { 0x00D6, L"Basilisk V3 Pro 35K Phantom USB", 0x1F, 35000, 1000, 0, 0, 0 },
-    { 0x00D7, L"Basilisk V3 Pro 35K Phantom",   0x1F, 35000, 8000, 1, 1, 1 },
+    { 0x00D7, L"Basilisk V3 Pro 35K Phantom",   0x1F, 35000, 1000, 1, 0, 1 },
     { 0x00B9, L"Basilisk V3 X HyperSpeed",      0x1F, 18000, 1000, 1, 0, 1 },
     { 0x00D3, L"Basilisk Mobile USB",           0x1F, 18000, 1000, 0, 0, 0 },
     { 0x00D4, L"Basilisk Mobile Wireless",      0x1F, 18000, 1000, 1, 0, 1 },
@@ -66,7 +66,7 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00AF, L"Cobra Pro USB",                 0x1F, 30000, 1000, 0, 0, 0 },
     { 0x00B0, L"Cobra Pro Wireless",            0x1F, 30000, 8000, 1, 1, 1 },
     { 0x00DA, L"Cobra HyperSpeed USB",          0x1F, 26000, 1000, 0, 0, 0 },
-    { 0x00DB, L"Cobra HyperSpeed",              0x1F, 26000, 8000, 1, 1, 1 },
+    { 0x00DB, L"Cobra HyperSpeed",              0x1F, 26000, 1000, 1, 0, 1 },
 
     /* Naga series */
     { 0x00A7, L"Naga V2 Pro USB",               0x1F, 30000, 1000, 0, 0, 0 },

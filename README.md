@@ -2,9 +2,9 @@
 
 > **未实机测试免责声明 / Untested on Real Hardware Disclaimer**
 >
-> 当前版本已完成 MinGW-w64 GCC (`-Wall -Wextra`) 零警告构建、180+ 项离线协议/边界单测、19 项传输与句柄安全单测、中英文 `--selftest` 及无实机界面验收，但**尚未在真实 USB/HID 雷蛇鼠标硬件上完成全机型实机通测**。请在使用前先备份原配置，修改板载配置或搭配自定义 livehook 固件刷写均需自担风险；原厂固件用户建议优先只读预览。
+> 当前版本已完成 MinGW-w64 GCC (`-Wall -Wextra`) 零警告构建、**184 项**离线协议/边界单测、**23 项**传输与句柄安全单测、中英文 `--selftest` 及无实机界面验收，但**尚未在真实 USB/HID 雷蛇鼠标硬件上完成全机型实机通测**。未知 `VID 0x1532` PID 默认严格**只读**，不会下发写入命令。请在使用前先备份原配置，修改板载配置或搭配自定义 livehook 固件刷写均需自担风险。
 >
-> This release has passed zero-warning AMD64 builds, 180+ offline protocol/edge-case unit tests, 19 transport/handle safety tests, and bilingual UI `--selftest`, but has **NOT yet been tested on physical Razer USB/HID mice**. Back up existing settings before applying changes; use at your own risk.
+> This release has passed zero-warning AMD64 builds, **184** offline protocol/edge-case unit tests, **23** transport/handle safety tests, and bilingual UI `--selftest`, but has **NOT yet been tested on physical Razer USB/HID mice**. Unknown `VID 0x1532` PIDs default to strict **Read-Only** mode. Back up existing settings before applying changes; use at your own risk.
 
 ![RazerConfig Preview](assets/preview.png)
 

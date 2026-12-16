@@ -506,11 +506,21 @@ int main(void) {
     memcpy(d, prev, 38); d[2] = 2; d[10] = 2; d[11] = 3; d[12] = 32; d[13] = 3; d[14] = 32;
     CHECK(!writeStages(prev, d));
 
-    /* Profile (e): Unknown Future Razer PID (0x00FF) - generic fallback + capability probing + timeout vs 0x05 guard */
+    /* Profile (e): Unknown Future Razer PID (0x00FF) - read-only probing works, writes refused! */
     pid = 0x00FF; mockPollingV2 = 1; mockDpiStages = 1; mockZeroStageReserved = 1;
     mockNoHook = 0; mockNoCurve = 0; rates[0] = 1;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && !hasV2S);
-    CHECK(writeSetting(0, 8000) && rates[0] == 1 && readSetting(0, &v) && v == 8000);
+    CHECK(readSetting(0, &v) && v == 8000);
+    CHECK(!writeSetting(0, 4000)); /* P1-Astra: unknown PID must default to read-only! */
+    /* Viper V4 Pro (0x00E5) maxDpi = 50000: 50000 accepted, 50050 rejected */
+    pid = 0x00E5;
+    CHECK(readStagesEx(prev, &hasStages));
+    memcpy(d, prev, 38); d[4] = (50000 >> 8); d[5] = (50000 & 255); d[6] = (50000 >> 8); d[7] = (50000 & 255);
+    CHECK(writeStages(prev, d));
+    CHECK(readStagesEx(prev, &hasStages));
+    memcpy(d, prev, 38); d[4] = (50050 >> 8); d[5] = (50050 & 255);
+    CHECK(!writeStages(prev, d));
+    pid = 0x00FF;
     /* Timeout (status 4) on 00:C0 must NOT fall back to 00:85 */
     mockPollingV2Timeout = 1;
     CHECK(!probePollingCapabilities(&hasV2, &hasV2S) && !readSetting(0, &v) && lastCommandStatus() == 4);

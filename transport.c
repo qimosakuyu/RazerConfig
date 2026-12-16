@@ -224,6 +224,11 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
         if (len != 4 || (t[9] != 1 && t[9] != 2)) return 0;
         readOnly = t[9] == 2;
     }
+    /* P1-Astra: Unknown VID 0x1532 PIDs default to strict READ-ONLY at transport layer. */
+    if (!readOnly && !findKnownRazerDevice(activePid)) {
+        if (replyStatus) *replyStatus = 5;
+        return 0;
+    }
     t[2] = (BYTE)txid; t[6] = (BYTE)len; t[7] = (BYTE)cls; t[8] = (BYTE)cmd;
     t[89] = packetXor(t);
     for (attempt = 0; attempt < 3; ++attempt) {
@@ -244,6 +249,8 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                 break;
             }
             if (matched && r[1] == 2) {
+                /* P1-Astra: Reject truncated/short success replies instead of zero-padding. */
+                if (len > 0 && r[6] < (BYTE)len) return 0;
                 if (cls == 0x0b && cmd == 0x86 &&
                     (r[9] != 0xaa || r[10] != t[10] || r[11] != t[11])) {
                     /* Stock dispatchers echo unchanged arguments as success. */
