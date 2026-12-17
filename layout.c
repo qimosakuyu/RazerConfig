@@ -23,7 +23,7 @@ typedef struct {
     int id;
 } LayoutItem;
 
-static LayoutItem layoutItems[160];
+static LayoutItem layoutItems[200];
 static int layoutCount, layoutChinese, layoutScale;
 static HWND layoutRoot;
 static HFONT layoutFont;
@@ -209,10 +209,29 @@ static void layoutMapping(void)
     layoutLabel(3, -1, layoutText(L"Select a destination in the list. Current session only.", L"在列表中选择目标按键。仅应用到当前会话。"), 26, 365, 380, 12);
 }
 
+static void layoutFrameSync(void)
+{
+    layoutControl(4, -1, L"BUTTON", layoutText(L"Hardware Frame Sync (v1.17.00+)", L"硬件帧同步（v1.17.00+）"),
+        BS_GROUPBOX, 0, 25, 118, 393, 128);
+    layoutLabel(4, 600, L"", 40, 134, 365, 22);
+    layoutLabel(4, -1, layoutText(L"Mode", L"同步模式"), 40, 163, 88, 12);
+    layoutCombo(4, 601, 134, 160, 268);
+    layoutLabel(4, -1, layoutText(L"Target lead (us)", L"目标提前量 (us)"), 40, 189, 88, 12);
+    layoutEdit(4, 602, 134, 186, 52, 0);
+    layoutLabel(4, -1, layoutText(L"P span (steps)", L"周期调节窗 (步)"), 220, 189, 116, 12);
+    layoutEdit(4, 603, 350, 186, 52, 0);
+    layoutButton(4, 604, layoutText(L"Apply Frame Sync", L"应用帧同步"), 40, 214, 112, 18);
+    layoutButton(4, 605, layoutText(L"Reset Stats / Fault", L"清零统计 / 故障"), 162, 214, 120, 18);
+    layoutButton(4, 606, layoutText(L"Refresh Telemetry", L"刷新遥测"), 292, 214, 110, 18);
+    layoutControl(4, -1, L"BUTTON", layoutText(L"Live Telemetry (0B:86 op=0x11)", L"实时锁相遥测（0B:86 op=0x11）"),
+        BS_GROUPBOX, 0, 25, 254, 393, 123);
+    layoutLabel(4, 607, L"", 40, 272, 365, 96);
+}
+
 void showPage(int page)
 {
     int i;
-    if (page < 0 || page > 3) return;
+    if (page < 0 || page > 4) return;
     SendMessageW(ui(100), LAYOUT_TAB_SET_SELECTION, page, 0);
     for (i = 0; i < layoutCount; ++i)
         ShowWindow(layoutItems[i].handle,
@@ -234,8 +253,8 @@ void buildLayout(HWND root, int chinese)
     int i;
     HWND tab;
     LayoutTabItemW item;
-    LPCWSTR en[] = {L"Basic", L"Advanced Sensor", L"Buttons", L"Button Mapping"};
-    LPCWSTR zh[] = {L"基础设置", L"高级传感器", L"按键", L"按键映射"};
+    LPCWSTR en[] = {L"Basic", L"Advanced Sensor", L"Buttons", L"Button Mapping", L"Frame Sync"};
+    LPCWSTR zh[] = {L"基础设置", L"高级传感器", L"按键", L"按键映射", L"帧同步"};
     for (i = layoutCount - 1; i >= 0; --i)
         if (IsWindow(layoutItems[i].handle)) DestroyWindow(layoutItems[i].handle);
     layoutCount = 0;
@@ -251,7 +270,7 @@ void buildLayout(HWND root, int chinese)
         0, 12, 88, 420, 307);
     ZeroMemory(&item, sizeof(item));
     item.mask = LAYOUT_TAB_TEXT;
-    for (i = 0; i < 4; ++i) {
+    for (i = 0; i < 5; ++i) {
         item.text = (LPWSTR)layoutText(en[i], zh[i]);
         SendMessageW(tab, LAYOUT_TAB_INSERT_W, i, (LPARAM)&item);
     }
@@ -261,6 +280,7 @@ void buildLayout(HWND root, int chinese)
     layoutAdvanced();
     layoutButtons();
     layoutMapping();
+    layoutFrameSync();
     layoutLabel(-1, 105, L"", 14, 398, 418, 13);
     layoutButton(-1, 108, layoutText(L"Export…", L"导出…"), 14, 414, 55, 16);
     layoutButton(-1, 109, layoutText(L"Import…", L"导入…"), 75, 414, 55, 16);

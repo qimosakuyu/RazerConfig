@@ -1,4 +1,4 @@
-#include "profile.c"
+﻿#include "profile.c"
 
 typedef struct {
     int active;
@@ -70,6 +70,11 @@ static void fakeDevice(void) {
     lstrcpyW(selectedPath, L"preview");
     for (k = 0; k < 8; k++) { state.ids[0][k] = state.ids[1][k] = (unsigned char)(k + 1); state.records[1][k][0] = (unsigned char)(k % 3 == 0); }
     state.mapOK[0] = state.mapOK[1] = 1;
+    state.fs.supported = 1; state.fs.flags = FS_FLAG_ENABLE | FS_FLAG_LOCKED | FS_FLAG_HW_ARMED;
+    state.fs.targetMargin = 18; state.fs.lockStreak = 16; state.fs.curP = 40; state.fs.wantP = 40;
+    state.fs.pNom = 40; state.fs.ftUs = 50; state.fs.activeRate = 2; state.fs.pSpan = 10; state.fs.activeMode = 0x09;
+    state.fs.lastErrUs = -1; state.fs.p2pErrUs = 3; state.fs.adjustCnt = 12;
+    state.fs.slotUs = 250; state.fs.lastEdgeUs = 64; state.fs.lastReadUs = 90;
 }
 
 static const wchar_t *connectionStatus(int wirelessNoReply) {
@@ -472,6 +477,15 @@ static void done(void) {
         status(state.mapOK[0] && state.mapOK[1]
             ? tr(L"Both layers read.", L"两层映射已读回。")
             : tr(L"Layer read incomplete.", L"按键层读取不完整。"));
+    } else if (action == FS_APPLY) {
+        renderFrameSync();
+        status(job.fsOk ? tr(L"Frame Sync configuration applied.", L"硬件帧同步配置已写入并回读确认。") : tr(L"Frame Sync apply failed.", L"硬件帧同步配置写入失败。"));
+    } else if (action == FS_RESET) {
+        renderFrameSync();
+        status(job.fsOk ? tr(L"Frame Sync telemetry/fault reset.", L"硬件帧同步统计与故障标志已清零。") : tr(L"Frame Sync reset failed.", L"硬件帧同步清零失败。"));
+    } else if (action == FS_REFRESH) {
+        renderFrameSync();
+        status(job.fsOk ? tr(L"Frame Sync telemetry refreshed.", L"硬件帧同步遥测已刷新。") : tr(L"Frame Sync telemetry read failed.", L"硬件帧同步遥测读取失败。"));
     } else if (action == APPLY_CONFIG) {
         int rollbackWarn = lastPresetRollbackFailed() || lastLodRollbackFailed();
         int finalVerified = verifyFinalApplySnapshot(&job);
@@ -623,6 +637,38 @@ static void handleControl(int id, int event) {
         mapDirty = 0; mapTarget = mapDonor = -1; inputsChanged();
         if (offline) { maps(); return; }
         memset(&job, 0, sizeof job); job.before = state; begin(MAPPING); return;
+    }
+    if (id == 606 && event == BN_CLICKED) {
+        if (!online || !state.fs.supported) return;
+        if (offline) { renderFrameSync(); status(tr(L"Offline preview telemetry refreshed.", L"离线预览遥测已刷新。")); return; }
+        memset(&job, 0, sizeof job); job.before = state; begin(FS_REFRESH); return;
+    }
+    if (id == 604 && event == BN_CLICKED) {
+        int m = choice(601), mrg = 18, sp = 10;
+        if (!isDeviceEditable() || !state.fs.supported) return;
+        if (m < 0 || m > 2 || !number(602, 6, 60, &mrg) || !number(603, 1, 20, &sp)) {
+            status(tr(L"Frame Sync input out of range (lead 6..60 us, span 1..20).", L"帧同步参数超出范围（提前量 6..60 us，窗口 1..20）。")); return;
+        }
+        if (offline) {
+            state.fs.targetMargin = (unsigned char)mrg; state.fs.pSpan = (unsigned char)sp;
+            if (m == 0) state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_LOCKED | FS_FLAG_ALLOW_8K);
+            else if (m == 1) state.fs.flags = (unsigned char)((state.fs.flags & ~FS_FLAG_ALLOW_8K) | FS_FLAG_ENABLE | FS_FLAG_LOCKED);
+            else state.fs.flags = (unsigned char)(state.fs.flags | FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | FS_FLAG_LOCKED);
+            renderFrameSync(); status(tr(L"Offline preview Frame Sync updated.", L"离线预览帧同步配置已更新。")); return;
+        }
+        memset(&job, 0, sizeof job); job.before = state; job.fsMode = m; job.fsMargin = mrg; job.fsSpan = sp; job.fsResetFault = 1; begin(FS_APPLY); return;
+    }
+    if (id == 605 && event == BN_CLICKED) {
+        int mrg = 18, sp = 10;
+        if (!isDeviceEditable() || !state.fs.supported) return;
+        if (!number(602, 6, 60, &mrg)) mrg = 18;
+        if (!number(603, 1, 20, &sp)) sp = 10;
+        if (offline) {
+            state.fs.flags &= (unsigned char)~FS_FLAG_FAULT_LATCH;
+            state.fs.p2pErrUs = 0; state.fs.adjustCnt = 0; state.fs.faultTotal = 0;
+            renderFrameSync(); status(tr(L"Offline preview Frame Sync stats reset.", L"离线预览帧同步统计已清零。")); return;
+        }
+        memset(&job, 0, sizeof job); job.before = state; job.fsMargin = mrg; job.fsSpan = sp; begin(FS_RESET); return;
     }
     if (!isDeviceEditable()) return;
     if (id == 215 && event == CBN_SELCHANGE) {
@@ -988,7 +1034,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         }
         {
             int i;
-            for (i = 0; i < 4; i++) { showPage(i); if ((int)SendMessageW(ui(100), TABGET, 0, 0) != i) return 10 + i; }
+            for (i = 0; i < 5; i++) { showPage(i); if ((int)SendMessageW(ui(100), TABGET, 0, 0) != i) return 10 + i; }
+            if (!ui(600) || !ui(601) || !ui(602) || !ui(603) || !ui(604) || !ui(605) || !ui(606) || !ui(607)) return 19;
             for (i = 0; i < 5; i++) if (!ui(400 + i) || !ui(430 + i)) return 20;
         }
         {

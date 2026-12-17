@@ -6,7 +6,7 @@
 #include <stdlib.h>
 
 enum { DONE = WM_APP + 1, TABGET = 0x130B, TBSETPOS = WM_USER + 5, TBPOS = WM_USER, TIMER_WATCH = 11 };
-enum Action { SCAN, OPEN_DEVICE, APPLY_CONFIG, MAPPING };
+enum Action { SCAN, OPEN_DEVICE, APPLY_CONFIG, MAPPING, FS_APPLY, FS_RESET, FS_REFRESH };
 
 static void formatWide(wchar_t *out, size_t count, const wchar_t *fmt, ...) {
     va_list args;
@@ -32,6 +32,7 @@ typedef struct {
     int activeStage, activeStageOK, rateStored, rateStoredOK;
     int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
+    FrameSyncInfo fs;
     int threshOK[4], thresh[4], customCurveOK;
     float customCurve[CURVE_POINTS];
     unsigned char table[38], ids[2][MAX_MAP_BUTTONS], records[2][MAX_MAP_BUTTONS][7], fw[80], rx[80], rxSlotVer[8];
@@ -48,6 +49,7 @@ typedef struct {
     float desiredCurve[CURVE_POINTS];
     unsigned char desiredTable[38];
     int wirelessNoReply;
+    int fsMode, fsMargin, fsSpan, fsResetFault, fsOk;
     wchar_t wanted[512], draftPath[512];
     Snapshot before, after;
 } Job;
@@ -167,6 +169,7 @@ static void readAll(Snapshot *s) {
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
     s->hook = s->spiAllowed ? probeSensorHook() : 0;
+    if (s->spiAllowed && s->hook == 1) readFrameSync(&s->fs);
     s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting);
     if (s->valid[11]) {
@@ -268,6 +271,20 @@ static DWORD WINAPI perform(void *arg) {
         job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
         job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
         job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+    } else if (job.action == FS_APPLY) {
+        job.after = job.before;
+        job.fsOk = writeFrameSyncConfig(job.fsMode, job.fsMargin, job.fsSpan, job.fsResetFault);
+        if (job.fsOk) readFrameSync(&job.after.fs);
+    } else if (job.action == FS_RESET) {
+        job.after = job.before;
+        if (job.before.fs.flags & FS_FLAG_FAULT_LATCH)
+            job.fsOk = writeFrameSyncConfig(0, job.fsMargin, job.fsSpan, 1) && resetFrameSyncTelemetry();
+        else
+            job.fsOk = resetFrameSyncTelemetry();
+        readFrameSync(&job.after.fs);
+    } else if (job.action == FS_REFRESH) {
+        job.after = job.before;
+        job.fsOk = readFrameSync(&job.after.fs);
     } else {
         job.modeChanged = 0;
         /* Phase 1: DPI stages & native settings (which may reload sensor mode tables). */
@@ -486,6 +503,82 @@ static void formatModelName(int pid, wchar_t *out, size_t cap) {
     else lstrcpynW(out, L"Razer Mouse", (int)cap);
 }
 
+static void renderFrameSync(void) {
+    int editable = isDeviceEditable();
+    int canWrite = editable && state.fs.supported;
+    int canRead = online && state.fs.supported;
+    int modeSel = 0;
+    wchar_t tel[512];
+    SendMessageW(ui(601), CB_RESETCONTENT, 0, 0);
+    item(601, tr(L"Off (Restore Stock 07:42)", L"关闭（恢复原厂 07:42）"));
+    item(601, tr(L"Auto 1K / 2K / 4K (8K Bypass)", L"开启 1K / 2K / 4K 自动（8K 旁路）"));
+    item(601, tr(L"Auto 1K-8K (Opt-In 8K)", L"开启全回报率含 Opt-In 8K"));
+    if (state.fs.supported) {
+        if (state.fs.flags & FS_FLAG_ENABLE)
+            modeSel = (state.fs.flags & FS_FLAG_ALLOW_8K) ? 2 : 1;
+        choose(601, modeSel);
+        integerText(602, state.fs.targetMargin >= 6 && state.fs.targetMargin <= 60 ? state.fs.targetMargin : 18);
+        integerText(603, state.fs.pSpan >= 1 && state.fs.pSpan <= 20 ? state.fs.pSpan : 10);
+        SetWindowTextW(ui(600), canWrite
+            ? tr(L"v1.17.00 Frame Sync detected. Cold boot defaults OFF; zero runtime Flash writes.",
+                 L"已检测到 v1.17.00 硬件帧同步固件。冷启动默认关闭，全程零 Flash 写入，关闭即恢复原厂周期。")
+            : tr(L"v1.17.00 Frame Sync detected (read-only mode).",
+                 L"已检测到 v1.17.00 硬件帧同步固件（当前为只读模式）。"));
+        {
+            const wchar_t *stTxt;
+            const wchar_t *rateTxt;
+            const wchar_t *divTxt = (state.fs.activeMode != 0xFF && frameSyncIsD2Mode(state.fs.activeMode))
+                ? L"D=2 (2.50us/step)" : L"D=1 (1.25us/step)";
+            if (state.fs.flags & FS_FLAG_FAULT_LATCH) stTxt = tr(L"FAULT LATCH (reset required)", L"故障锁存（需清零恢复）");
+            else if (!(state.fs.flags & FS_FLAG_ENABLE)) stTxt = tr(L"OFF (stock sensor timing)", L"关闭（原厂传感器周期）");
+            else if (state.fs.flags & FS_FLAG_IDLE_HOLD) stTxt = tr(L"IDLE HOLD (integrator frozen)", L"静置保持（积分器冻结）");
+            else if (state.fs.flags & FS_FLAG_LOCKED) stTxt = tr(L"LOCKED", L"已锁定 (LOCKED)");
+            else stTxt = tr(L"TRACKING", L"跟踪收敛中 (TRACKING)");
+            switch (state.fs.activeRate) {
+                case 1: rateTxt = L"8K (125us)"; break;
+                case 2: rateTxt = L"4K (250us)"; break;
+                case 4: rateTxt = L"2K (500us)"; break;
+                case 8: rateTxt = L"1K (1000us)"; break;
+                default: rateTxt = tr(L"Bypass / Inactive", L"旁路 / 未激活"); break;
+            }
+            formatArray(tel,
+                tr(L"State: %ls   |   HW Armed: %ls   |   Streak: %u\n"
+                   L"Rate: %ls   |   Mode: 0x%02X (%ls)\n"
+                   L"Period P: cur=%u  want=%u  nom=%u  ft=%uus  span=%u\n"
+                   L"Phase Error: last=%+dus   p2p=%uus   adjusts=%u   faults=%u\n"
+                   L"Timing: slot=%uus   edge=%uus   read=%uus",
+                   L"状态：%ls   |   硬件捕获：%ls   |   连锁：%u\n"
+                   L"回报率：%ls   |   模式表：0x%02X (%ls)\n"
+                   L"周期 P：当前=%u  目标=%u  标称=%u  帧期=%uus  窗口=%u\n"
+                   L"相位误差：当前=%+dus   峰峰=%uus   调节=%u   故障=%u\n"
+                   L"时序：宏槽=%uus   边沿=%uus   读数=%uus"),
+                stTxt, (state.fs.flags & FS_FLAG_HW_ARMED) ? L"ON" : L"OFF", (unsigned)state.fs.lockStreak,
+                rateTxt, (unsigned)state.fs.activeMode, divTxt,
+                (unsigned)state.fs.curP, (unsigned)state.fs.wantP, (unsigned)state.fs.pNom,
+                (unsigned)state.fs.ftUs, (unsigned)state.fs.pSpan,
+                state.fs.lastErrUs, state.fs.p2pErrUs, state.fs.adjustCnt, state.fs.faultTotal,
+                state.fs.slotUs, state.fs.lastEdgeUs, state.fs.lastReadUs);
+            SetWindowTextW(ui(607), tel);
+        }
+    } else {
+        choose(601, 0);
+        SetWindowTextW(ui(602), L"18");
+        SetWindowTextW(ui(603), L"10");
+        SetWindowTextW(ui(600), tr(
+            L"Frame Sync unavailable (requires Viper V3 Pro v1.17.00-r3b+ firmware). Controls locked.",
+            L"当前固件不支持硬件帧同步（需要 Viper V3 Pro v1.17.00-r3b 及以上固件），控件已只读锁定。"));
+        SetWindowTextW(ui(607), tr(
+            L"No v1.17.00 Frame Sync telemetry available on current device.",
+            L"当前设备未返回 v1.17.00 帧同步遥测数据。"));
+    }
+    EnableWindow(ui(601), canWrite);
+    EnableWindow(ui(602), canWrite);
+    EnableWindow(ui(603), canWrite);
+    EnableWindow(ui(604), canWrite);
+    EnableWindow(ui(605), canWrite);
+    EnableWindow(ui(606), canRead);
+}
+
 static void render(void) {
     wchar_t s[512], model[80];
     int i, j, selected = -1, capHz;
@@ -623,6 +716,7 @@ static void render(void) {
         curveNodesFromTable(pendingCurve, pendingNodes);
     }
     maps();
+    renderFrameSync();
     EnableWindow(ui(512), online); EnableWindow(ui(108), online); EnableWindow(ui(109), editable);
     rendering = 0;
     syncCurveControlsForMode();

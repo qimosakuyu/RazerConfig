@@ -43,4 +43,38 @@ int writeCustomCurve(const float pts[CURVE_POINTS]);
 int lastCurveRestoreFailed(void);
 void clearCurveRestoreFailed(void);
 
+#define FS_FLAG_ENABLE      (1U << 0)
+#define FS_FLAG_LOCKED      (1U << 1)
+#define FS_FLAG_HW_ARMED    (1U << 2)
+#define FS_FLAG_FAULT_LATCH (1U << 3)
+#define FS_FLAG_IDLE_HOLD   (1U << 4)
+#define FS_FLAG_MANUAL_P    (1U << 5)
+#define FS_FLAG_ALLOW_8K    (1U << 6)
+
+typedef struct {
+    int supported;
+    unsigned char flags;
+    unsigned char targetMargin;
+    unsigned char lockStreak;
+    unsigned char curP;
+    unsigned char wantP;
+    unsigned char pNom;
+    unsigned char ftUs;
+    unsigned char activeRate;
+    unsigned char pSpan;
+    unsigned char activeMode;
+    int lastErrUs;
+    unsigned int p2pErrUs;
+    unsigned int adjustCnt;
+    unsigned int faultTotal;
+    unsigned int slotUs;
+    unsigned int lastEdgeUs;
+    unsigned int lastReadUs;
+} FrameSyncInfo;
+
+int frameSyncIsD2Mode(unsigned char modeId);
+int readFrameSync(FrameSyncInfo *info);
+int writeFrameSyncConfig(int mode, int targetMargin, int pSpan, int resetFault);
+int resetFrameSyncTelemetry(void);
+
 #endif

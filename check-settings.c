@@ -1,4 +1,4 @@
-#include <stdio.h>
+﻿#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "settings.h"
@@ -778,6 +778,14 @@ int main(void) {
     /* Curve restore failure flag sanity */
     clearCurveRestoreFailed();
     CHECK(!lastCurveRestoreFailed());
+    CHECK(frameSyncIsD2Mode(0x02) && frameSyncIsD2Mode(0x05) && frameSyncIsD2Mode(0x08) && frameSyncIsD2Mode(0x0B));
+    CHECK(!frameSyncIsD2Mode(0x09) && !frameSyncIsD2Mode(0x0C) && !frameSyncIsD2Mode(0xFF));
+    pid = 0x00C1;
+    CHECK(!writeFrameSyncConfig(-1, 18, 10, 1) && !writeFrameSyncConfig(3, 18, 10, 1));
+    CHECK(!writeFrameSyncConfig(1, 5, 10, 1) && !writeFrameSyncConfig(1, 61, 10, 1));
+    CHECK(!writeFrameSyncConfig(1, 18, 0, 1) && !writeFrameSyncConfig(1, 18, 21, 1));
+    pid = 0x00FF;
+    CHECK(!writeFrameSyncConfig(1, 18, 10, 1) && !resetFrameSyncTelemetry());
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
     return 0;
 }
