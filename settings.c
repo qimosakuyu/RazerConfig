@@ -1024,3 +1024,65 @@ cleanup:
     }
     return ok;
 }
+
+int frameSyncIsD2Mode(unsigned char modeId)
+{
+    return modeId == 0x02 || modeId == 0x05 || modeId == 0x08 || modeId == 0x0B;
+}
+
+int readFrameSync(FrameSyncInfo *info)
+{
+    Byte a[25], out[80];
+    int st = 0;
+    if (!info) return 0;
+    memset(info, 0, sizeof *info);
+    memset(a, 0, sizeof a);
+    a[0] = 0x11;
+    if (!commandStatus(11, 0x86, a, 25, out, &st) || out[0] != 0xAA) return 0;
+    info->supported    = 1;
+    info->flags        = out[1];
+    info->targetMargin = out[2];
+    info->lockStreak   = out[3];
+    info->curP         = out[4];
+    info->wantP        = out[5];
+    info->lastErrUs    = (int)(short)((unsigned short)out[6] | ((unsigned short)out[7] << 8));
+    info->p2pErrUs     = (unsigned int)out[8]  | ((unsigned int)out[9]  << 8);
+    info->adjustCnt    = (unsigned int)out[10] | ((unsigned int)out[11] << 8);
+    info->faultTotal   = (unsigned int)out[12] | ((unsigned int)out[13] << 8);
+    info->slotUs       = (unsigned int)out[14] | ((unsigned int)out[15] << 8);
+    info->lastEdgeUs   = (unsigned int)out[16] | ((unsigned int)out[17] << 8);
+    info->lastReadUs   = (unsigned int)out[18] | ((unsigned int)out[19] << 8);
+    info->pNom         = out[20];
+    info->ftUs         = out[21];
+    info->activeRate   = out[22];
+    info->pSpan        = out[23];
+    info->activeMode   = out[24];
+    return 1;
+}
+
+int writeFrameSyncConfig(int mode, int targetMargin, int pSpan, int resetFault)
+{
+    Byte a[6], out[80];
+    Byte reqFlags = 0;
+    if (!findKnownRazerDevice(connectedPid())) return 0;
+    if (mode < 0 || mode > 2) return 0;
+    if (targetMargin < 6 || targetMargin > 60) return 0;
+    if (pSpan < 1 || pSpan > 20) return 0;
+    if (mode == 1) reqFlags = (Byte)(FS_FLAG_ENABLE | (resetFault ? 0x04U : 0U));
+    else if (mode == 2) reqFlags = (Byte)(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | (resetFault ? 0x04U : 0U));
+    else reqFlags = resetFault ? 0x04U : 0x00U;
+    a[0] = 0x10;
+    a[1] = reqFlags;
+    a[2] = (Byte)targetMargin;
+    a[3] = 0;
+    a[4] = 0;
+    a[5] = (Byte)pSpan;
+    return commandStatus(11, 0x86, a, 6, out, NULL) && out[0] == 0xAA;
+}
+
+int resetFrameSyncTelemetry(void)
+{
+    Byte a[4] = {0x12, 0, 0, 0}, out[80];
+    if (!findKnownRazerDevice(connectedPid())) return 0;
+    return commandStatus(11, 0x86, a, 4, out, NULL) && out[0] == 0xAA;
+}

@@ -1,4 +1,4 @@
-/* Compile with devices.c. Its in-memory feature-report peer never opens
+﻿/* Compile with devices.c. Its in-memory feature-report peer never opens
    a device, loads hid.dll, or calls SetupAPI. */
 #include "transport.c"
 #include <stdio.h>
@@ -347,6 +347,28 @@ int main(void) {
             memset(out, 0xCC, sizeof out);
             packets = 0; reply = 19;
             CHECK(commandStatus(0, 0xc0, q1, 1, out, &st) && st == 2 && out[1] == 0x01 && out[2] == 0);
+        }
+
+        /* L3 T6: 0B:86 Frame Sync op=0x10/0x11/0x12 + stock echo + unknown PID */
+        {
+            BYTE fsSet[6] = {0x10, 0x45, 18, 0, 0, 10};
+            BYTE fsGet[25] = {0x11};
+            BYTE fsRst[4] = {0x12, 0, 0, 0};
+            activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1); activeTx = MOUSE_TX;
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, fsSet, 6, out, &st) && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, fsGet, 25, out, &st) && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, fsRst, 4, out, &st) && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 2;
+            CHECK(!commandStatus(11, 0x86, fsGet, 25, out, &st) && st == 5);
+            activePid = 0x00FF; activeDev = lookupRazerDevice(0x00FF);
+            packets = 0; reply = 0;
+            CHECK(!commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 0 && st == 5);
+            CHECK(!commandStatus(11, 0x86, fsRst, 4, out, &st) && packets == 0 && st == 5);
+            CHECK(commandStatus(11, 0x86, fsGet, 25, out, &st) && packets == 1 && st == 2);
+            activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
         }
 
         activeTx = MOUSE_TX;

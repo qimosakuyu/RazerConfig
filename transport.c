@@ -100,10 +100,14 @@ static void enterTransport(void) {
     EnterCriticalSection(&guard);
 }
 
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
 static int loadApi(void) {
     if (api.ready) return 1;
-    api.hid = LoadLibraryW(L"hid.dll");
-    api.setup = LoadLibraryW(L"setupapi.dll");
+    api.hid = LoadLibraryExW(L"hid.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    api.setup = LoadLibraryExW(L"setupapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!api.hid || !api.setup) goto fail;
     api.guid = (HidGuidFn)(void *)GetProcAddress(api.hid, "HidD_GetHidGuid");
     api.attributes = (HidAttrFn)(void *)GetProcAddress(api.hid, "HidD_GetAttributes");
@@ -212,7 +216,8 @@ static int minReplyLen(int cls, int cmd, int reqLen) {
     if (cls == 0x00 && cmd == 0x87) return 4;
     if (cls == 0x00 && cmd == 0x93) return 8;
     if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
-    if (cls == 0x0b && (cmd == 0x86 || cmd == 0x8b)) return 4;
+    if (cls == 0x0b && cmd == 0x86) return reqLen == 25 ? 25 : (reqLen == 6 ? 5 : 4);
+    if (cls == 0x0b && cmd == 0x8b) return 4;
     if (cls == 0x0b && cmd == 0x85) return 5;
     if (cls == 0x04 && cmd == 0x85) return 5;
     if (cls == 0x04 && cmd == 0x86) return 10;
@@ -241,8 +246,17 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
         (len && !args) || (unsigned)cls > 255 || (unsigned)cmd > 255) return 0;
     readOnly = (cmd & 0x80) != 0;
     if (cls == 0x0b && cmd == 0x86) {
-        if (len != 4 || (t[9] != 1 && t[9] != 2)) return 0;
-        readOnly = t[9] == 2;
+        if (len == 4 && (t[9] == 1 || t[9] == 2)) {
+            readOnly = t[9] == 2;
+        } else if (len == 6 && t[9] == 0x10) {
+            readOnly = 0;
+        } else if (len == 25 && t[9] == 0x11) {
+            readOnly = 1;
+        } else if (len == 4 && t[9] == 0x12) {
+            readOnly = 0;
+        } else {
+            return 0;
+        }
     }
     /* Unknown VID 0x1532 PIDs default to strict READ-ONLY at transport layer. */
     if (!readOnly && !findKnownRazerDevice(activePid)) {
@@ -288,11 +302,17 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                     if (replyStatus) *replyStatus = ST_SHORT_REPLY;
                     return 0;
                 }
-                if (cls == 0x0b && cmd == 0x86 &&
-                    (r[9] != 0xaa || r[10] != t[10] || r[11] != t[11])) {
-                    /* Stock dispatchers echo unchanged arguments as success. */
-                    if (replyStatus && !memcmp(r + 9, t + 9, 4)) *replyStatus = 5;
-                    return 0;
+                if (cls == 0x0b && cmd == 0x86) {
+                    if (t[9] == 1 || t[9] == 2) {
+                        if (r[9] != 0xaa || r[10] != t[10] || r[11] != t[11]) {
+                            /* Stock dispatchers echo unchanged arguments as success. */
+                            if (replyStatus && !memcmp(r + 9, t + 9, 4)) *replyStatus = 5;
+                            return 0;
+                        }
+                    } else if (r[9] != 0xaa) {
+                        if (replyStatus && r[9] == t[9]) *replyStatus = 5;
+                        return 0;
+                    }
                 }
                 if (out && r[6] > 0) {
                     int copyLen = r[6];
