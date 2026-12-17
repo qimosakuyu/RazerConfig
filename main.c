@@ -30,7 +30,7 @@ typedef struct {
     int value[KEYS], valid[KEYS], stagesOK, mapOK[2], pid, fwOK, battery, rxOK, charge, rxConn;
     int rxSlots, rxSlotVerOK;
     int activeStage, activeStageOK, rateStored, rateStoredOK;
-    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
+    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     int threshOK[4], thresh[4], customCurveOK;
     float customCurve[CURVE_POINTS];
@@ -111,8 +111,9 @@ static int needsSensorHook(int key) {
 static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *)) {
     int k;
     for (k = 0; k < KEYS; k++) {
-        if (k == 14 && !s->hasReceiver) { s->valid[k] = 0; continue; }
+        if (k == 14 && !s->hasRxLed) { s->valid[k] = 0; continue; }
         if ((k == 8 || k == 9) && !s->isWireless && !s->hasBattery) { s->valid[k] = 0; continue; }
+        if (needsSensorHook(k) && !s->spiAllowed) { s->valid[k] = 0; continue; }
         s->valid[k] = (!needsSensorHook(k) || s->hook == 1) && reader(k, &s->value[k]);
     }
 }
@@ -122,9 +123,14 @@ static void applyDeviceCapsForPid(Snapshot *s, int pid) {
     s->pid = pid;
     s->maxDpi = (dev && dev->maxDpi >= 100) ? dev->maxDpi : 35000;
     s->maxPollingHz = (dev && dev->maxPollingHz >= 125) ? dev->maxPollingHz : 8000;
-    s->isWireless = dev ? dev->isWireless : 0;
-    s->hasReceiver = dev ? dev->hasReceiver : 0;
-    s->hasBattery = dev ? dev->hasBattery : 0;
+    s->isWireless = devHasCap(dev, DEV_WIRELESS);
+    s->hasReceiver = devHasCap(dev, DEV_RECEIVER);
+    s->hasBattery = devHasCap(dev, DEV_BATTERY);
+    s->hasRxLed = devHasCap(dev, DEV_RX_LED);
+    s->isDryCell = devHasCap(dev, DEV_DRY_CELL);
+    s->isBluetooth = devHasCap(dev, DEV_BLUETOOTH);
+    s->isRxPollingProxy = devHasCap(dev, DEV_RX_POLLING_PROXY);
+    s->spiAllowed = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_ALLOW);
 }
 
 static int currentMaxDpi(void) {
@@ -148,7 +154,7 @@ static void readAll(Snapshot *s) {
     if (s->isWireless || s->hasBattery) {
         unsigned char args[4] = {0}, reply[80];
         if (command(7, 0x80, args, 2, reply)) s->battery = (reply[1] * 100 + 127) / 255;
-        readCharging(&s->charge);
+        if (!s->isDryCell) readCharging(&s->charge);
     }
     if (s->hasReceiver) {
         s->rxOK = receiverVersion(s->rx);
@@ -160,7 +166,7 @@ static void readAll(Snapshot *s) {
     if (s->hasPollingV2Stored) s->rateStoredOK = readWirelessRateStored(&s->rateStored);
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
-    s->hook = probeSensorHook();
+    s->hook = s->spiAllowed ? probeSensorHook() : 0;
     s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting);
     if (s->valid[11]) {
@@ -231,7 +237,7 @@ static DWORD WINAPI perform(void *arg) {
                 job.selected = i;
                 break;
             }
-            if (lookupRazerDevice(discoveredPid(i))->isWireless) {
+            if (devHasCap(lookupRazerDevice(discoveredPid(i)), DEV_WIRELESS)) {
                 job.wirelessNoReply = 1;
                 if (!firstSleepPath[0]) lstrcpynW(firstSleepPath, devicePaths[i], 512);
             }
@@ -254,7 +260,7 @@ static DWORD WINAPI perform(void *arg) {
                     job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
                 }
             }
-            job.wirelessNoReply = !job.after.fwOK && lookupRazerDevice(discoveredPid(job.selected))->isWireless;
+            job.wirelessNoReply = !job.after.fwOK && devHasCap(lookupRazerDevice(discoveredPid(job.selected)), DEV_WIRELESS);
         }
     } else if (job.action == MAPPING) {
         int cnt0 = 0, cnt1 = 0;
@@ -375,7 +381,7 @@ static void refresh(const wchar_t *path, enum Action a) {
     wchar_t saved[512] = {0};
     if (path) lstrcpynW(saved, path, 512);
     memset(&job, 0, sizeof job);
-    lstrcpyW(job.wanted, saved);
+    copyWide(job.wanted, sizeof(job.wanted) / sizeof(job.wanted[0]), saved);
     job.count = deviceCount;
     prepareReconnectDraftJob(&job);
     begin(a);
@@ -481,7 +487,7 @@ static void formatModelName(int pid, wchar_t *out, size_t cap) {
 }
 
 static void render(void) {
-    wchar_t s[256], model[80];
+    wchar_t s[512], model[80];
     int i, j, selected = -1, capHz;
     int maxDpi = currentMaxDpi();
     int curActive = currentActiveStage(&state);
@@ -502,15 +508,17 @@ static void render(void) {
         else
             formatArray(s, L"%ls  •  %u.%u  •  %ls", model, state.fw[0], state.fw[1],
                         state.isWireless ? tr(L"Wireless", L"无线") : tr(L"Wired", L"有线"));
-        if (!editable) lstrcatW(s, tr(L"  •  Read-only", L"  •  只读"));
-    } else lstrcpyW(s, L"—");
+        if (!editable) appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  •  Read-only", L"  •  只读"));
+    } else copyWide(s, sizeof(s) / sizeof(s[0]), L"—");
     if (online && state.battery >= 0) {
         wchar_t detail[70];
-        if (state.charge == 1)
+        if (state.isDryCell)
+            formatArray(detail, tr(L"  •  %d%% (Dry cell)", L"  •  %d%%（干电池）"), state.battery);
+        else if (state.charge == 1)
             formatArray(detail, tr(L"  •  %d%% (Charging)", L"  •  %d%%（充电中）"), state.battery);
         else
             formatArray(detail, L"  •  %d%%", state.battery);
-        lstrcatW(s, detail);
+        appendWide(s, sizeof(s) / sizeof(s[0]), detail);
     }
     if (state.hasReceiver && (state.rxOK || state.rxSlots >= 0 || state.rxConn >= 0)) {
         wchar_t detail[160], rxv[24], slotTxt[48];
@@ -518,7 +526,7 @@ static void render(void) {
             if (state.rx[79]) formatArray(rxv, L"%u.%u.%02u", state.rx[0], state.rx[1], state.rx[2]);
             else formatArray(rxv, L"%u.%u", state.rx[0], state.rx[1]);
         } else {
-            lstrcpyW(rxv, L"—");
+            copyWide(rxv, sizeof(rxv) / sizeof(rxv[0]), L"—");
         }
         if (state.rxSlots >= 0)
             formatArray(slotTxt, tr(L"Slots 0x%02X", L"双槽 0x%02X"), state.rxSlots);
@@ -535,12 +543,16 @@ static void render(void) {
         else
             formatArray(detail, tr(L"%lsRx %ls", L"%ls接收器 %ls"), online ? L"  •  " : L"", rxv);
         if (online) {
-            lstrcatW(s, detail);
+            appendWide(s, sizeof(s) / sizeof(s[0]), detail);
         } else if (state.pid) {
             formatArray(s, L"%ls  •  %ls", model, detail);
         } else {
             lstrcpynW(s, detail, 256);
         }
+    }
+    if (state.isRxPollingProxy) {
+        const wchar_t *capNote = tr(L"  •  35K DPI dongle cap (limited by paired mouse)", L"  •  接收器上限 35K DPI（实际受配对鼠标限制）");
+        appendWide(s, sizeof(s) / sizeof(s[0]), capNote);
     }
     SetWindowTextW(ui(104), s);
     capHz = state.hasPollingV2 ? state.maxPollingHz : (state.maxPollingHz < 1000 ? state.maxPollingHz : 1000);
@@ -564,7 +576,7 @@ static void render(void) {
     }
     for (i = 0; i < KEYS; i++) {
         int id = keyToId(i);
-        EnableWindow(ui(id), editable && state.valid[i]);
+        EnableWindow(ui(id), editable && state.valid[i] && !(i == 0 && state.isBluetooth));
         if (!i) continue;
         if (i == 7 || i == 8 || i == 9) {
             if (state.valid[i]) integerText(id, state.value[i]);

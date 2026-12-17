@@ -334,8 +334,12 @@ static int importProfileFromFile(const wchar_t *path, int *outSkippedHook, int *
     for (i = 0; i < KEYS; i++) if (seen[i] && needsSensorHook(i) && state.hook != 1) {
         seen[i] = 0; skippedHook = 1;
     }
-    if (seen[14] && (!state.hasReceiver || !state.valid[14])) {
+    if (seen[14] && (!state.hasRxLed || !state.valid[14])) {
         seen[14] = 0; skippedOpt = 1;
+    }
+    if (seen[0] && state.isBluetooth) {
+        if (values[0] != 125) skippedOpt = 1;
+        seen[0] = 0;
     }
     if (count && !state.stagesOK) return 0;
     for (i = 0; i < KEYS; i++) if (seen[i]) {

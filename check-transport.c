@@ -173,23 +173,32 @@ int main(void) {
         const RazerDeviceInfo *hp = lookupRazerDevice(0x00B3);
         const RazerDeviceInfo *v3p = lookupRazerDevice(0x00C1);
         CHECK(findKnownRazerDevice(0x00FF) == NULL && unk->defaultTx == 0x1F &&
-              unk->maxDpi == 35000 && unk->maxPollingHz == 8000 &&
-              unk->isWireless == 0 && unk->hasHyperPolling == 1 && unk->hasReceiver == 0 && unk->hasBattery == 0);
-        CHECK(dav3 && !dav3->isWireless && !dav3->hasReceiver && !dav3->hasBattery &&
+              unk->pollingProto == POLL_AUTO && unk->maxDpi == 35000 && unk->maxPollingHz == 8000 &&
+              unk->caps == 0);
+        CHECK(dav3 && !devHasCap(dav3, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY) &&
+              dav3->pollingProto == POLL_V2_ONLY && devHasCap(dav3, DEV_HYPERPOLLING | DEV_SPI_ALLOW) &&
               dav3->maxPollingHz == 8000 && dav3->maxDpi == 30000);
-        CHECK(dav3p && dav3p->isWireless && dav3p->hasReceiver && dav3p->hasBattery &&
-              dav3p->maxPollingHz == 1000 && !dav3p->hasHyperPolling);
-        CHECK(dav3pu && !dav3pu->isWireless && !dav3pu->hasReceiver && dav3pu->hasBattery &&
+        CHECK(dav3p && devHasCap(dav3p, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_SPI_ALLOW) &&
+              !devHasCap(dav3p, DEV_HYPERPOLLING | DEV_RX_LED | DEV_DRY_CELL) &&
+              dav3p->pollingProto == POLL_AUTO && dav3p->maxPollingHz == 1000);
+        CHECK(dav3pu && !devHasCap(dav3pu, DEV_WIRELESS | DEV_RECEIVER) && devHasCap(dav3pu, DEV_BATTERY | DEV_SPI_ALLOW) &&
               dav3pu->maxPollingHz == 1000);
-        CHECK(hp && hp->isWireless && hp->hasReceiver && hp->hasBattery &&
-              hp->maxPollingHz == 8000 && hp->hasHyperPolling && hp->maxDpi == 35000);
+        CHECK(hp && devHasCap(hp, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING | DEV_RX_POLLING_PROXY | DEV_RX_LED | DEV_SPI_ALLOW) &&
+              hp->pollingProto == POLL_V2_ONLY && hp->maxPollingHz == 8000 && hp->maxDpi == 35000);
         {
             const RazerDeviceInfo *dock = lookupRazerDevice(0x00A4);
             const RazerDeviceInfo *v3pse = lookupRazerDevice(0x00DF);
-            CHECK(dock && dock->isWireless && dock->hasReceiver && dock->hasBattery &&
-                  dock->maxPollingHz == 8000 && dock->hasHyperPolling && dock->maxDpi == 35000);
-            CHECK(v3pse && v3pse->isWireless && v3pse->hasReceiver && v3pse->hasBattery &&
-                  v3pse->maxPollingHz == 1000 && !v3pse->hasHyperPolling && v3pse->maxDpi == 35000);
+            const RazerDeviceInfo *bt = lookupRazerDevice(0x0095);
+            const RazerDeviceInfo *v4p = lookupRazerDevice(0x00E5);
+            CHECK(dock && devHasCap(dock, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING | DEV_RX_POLLING_PROXY | DEV_RX_LED | DEV_SPI_ALLOW) &&
+                  dock->pollingProto == POLL_V2_ONLY && dock->maxPollingHz == 8000 && dock->maxDpi == 35000);
+            CHECK(v3pse && devHasCap(v3pse, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_SPI_ALLOW) &&
+                  !devHasCap(v3pse, DEV_HYPERPOLLING | DEV_RX_LED | DEV_DRY_CELL) &&
+                  v3pse->pollingProto == POLL_AUTO && v3pse->maxPollingHz == 1000 && v3pse->maxDpi == 35000);
+            CHECK(bt && bt->pollingProto == POLL_BT_FIXED && bt->maxPollingHz == 125 &&
+                  devHasCap(bt, DEV_WIRELESS | DEV_BATTERY | DEV_DRY_CELL | DEV_BLUETOOTH) &&
+                  !devHasCap(bt, DEV_RECEIVER | DEV_SPI_ALLOW) && !devCanQueryCharge(bt));
+            CHECK(v4p && !devHasCap(v4p, DEV_SPI_ALLOW) && devHasCap(v4p, DEV_HYPERPOLLING));
         }
 
         /* probeActiveTx finds 0x3F on legacy/alt device and updates activeTx for probeSensorHook */
@@ -292,10 +301,10 @@ int main(void) {
         /* L3 T1: buildTxCandidates filters NULL, 0, 0xFF, deduplicates 0x3F, keeps custom TXID first */
         {
             int c[3] = {0};
-            RazerDeviceInfo d0 = { 0x00C1, L"Zero", 0x00, 35000, 8000, 1, 1, 1, 1 };
-            RazerDeviceInfo df = { 0x00C1, L"Rx",   0xFF, 35000, 8000, 1, 1, 1, 1 };
-            RazerDeviceInfo d3 = { 0x006E, L"Alt",  0x3F,  6400, 1000, 0, 0, 0, 0 };
-            RazerDeviceInfo d5 = { 0x00AA, L"Cust", 0x5F, 30000, 1000, 0, 0, 0, 1 };
+            RazerDeviceInfo d0 = { 0x00C1, L"Zero", 0x00, POLL_V2_ONLY, 35000, 8000, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING };
+            RazerDeviceInfo df = { 0x00C1, L"Rx",   0xFF, POLL_V2_ONLY, 35000, 8000, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING };
+            RazerDeviceInfo d3 = { 0x006E, L"Alt",  0x3F, POLL_AUTO, 6400, 1000, 0 };
+            RazerDeviceInfo d5 = { 0x00AA, L"Cust", 0x5F, POLL_AUTO, 30000, 1000, DEV_BATTERY };
             CHECK(buildTxCandidates(NULL, c) == 2 && c[0] == 0x1F && c[1] == 0x3F);
             CHECK(buildTxCandidates(&d0, c) == 2 && c[0] == 0x1F && c[1] == 0x3F);
             CHECK(buildTxCandidates(&df, c) == 2 && c[0] == 0x1F && c[1] == 0x3F);

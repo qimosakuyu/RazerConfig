@@ -46,8 +46,8 @@ int receiverCommandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStat
     const RazerDeviceInfo *dev = lookupRazerDevice(pid);
     int st = 5, ok = 0;
     if (out) memset(out, 0, 80);
-    if (!dev->hasReceiver || cmd == badCmd || n < 1 || n > 80) {
-        st = dev->hasReceiver ? 4 : 0;
+    if (!devHasCap(dev, DEV_RECEIVER) || cmd == badCmd || n < 1 || n > 80) {
+        st = devHasCap(dev, DEV_RECEIVER) ? 4 : 0;
         goto done;
     }
     if (cls == 7 && cmd == 0x90 && n == 1) { out[0] = (B)rxLed; st = 2; ok = 1; goto done; }
@@ -231,7 +231,7 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
         st = 2; ok = 1; goto done;
     }
     if (cls == 7) {
-        if (!dev->hasBattery && (cmd == 0x84 || cmd == 0x83 || cmd == 3 || cmd == 0x81 || cmd == 1)) {
+        if (!devHasCap(dev, DEV_BATTERY) && (cmd == 0x84 || cmd == 0x83 || cmd == 3 || cmd == 0x81 || cmd == 1)) {
             st = 5; goto done;
         }
         if (cmd == 0x84 && n == 2) { st = 2; ok = 1; out[1] = (B)charging; goto done; }
@@ -257,7 +257,7 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
             if (mockPollingV2 == 0) { st = 5; goto done; }
             if (mockPollingV2 == 3) { st = 3; goto done; }
             if (mockPollingV2 == 2 && cmd == 0xc0) { st = 2; ok = 1; out[0] = (B)sel; out[1] = 0; goto done; }
-            if (!dev->isWireless && sel == 1) { st = 5; goto done; }
+            if (!devHasCap(dev, DEV_WIRELESS) && sel == 1) { st = 5; goto done; }
             if (cmd == 0x40) {
                 ++writes;
                 if (sel == 1 && failPersistRate) { st = 4; goto done; }
@@ -491,10 +491,12 @@ int main(void) {
         CHECK(!writeCustomCurve(curveIn));
         badCmd = -1; CHECK(readSetting(11, &v) && v == 1);
         profiles[0][1] = 2; failRestoreCurve = 1;
-        CHECK(!writeCustomCurve(curveIn));
+        CHECK(!writeCustomCurve(curveIn) && lastCurveRestoreFailed());
+        clearCurveRestoreFailed(); CHECK(!lastCurveRestoreFailed());
         failRestoreCurve = 0;
         profiles[0][1] = 2; mismatchRestoreCurve = 1;
-        CHECK(!writeCustomCurve(curveIn));
+        CHECK(!writeCustomCurve(curveIn) && lastCurveRestoreFailed());
+        clearCurveRestoreFailed();
         mismatchRestoreCurve = 0;
         profiles[0][1] = 3;
 
@@ -555,7 +557,7 @@ int main(void) {
     CHECK(!writeSetting(0, 2000));
     CHECK(readMappingEx(0, &mapCnt, bigIds, bigRows) && mapCnt == 11 && bigIds[10] == 12);
     CHECK(!readMapping(0, ids, rows));
-    CHECK(!readSetting(2, &v) && lastCommandStatus() == 5);
+    CHECK(!readSetting(2, &v)); /* Blocked locally by DEV_SPI_ALLOW whitelist */
     CHECK(!readCurveThreshold(0, &v) && lastCommandStatus() == 5);
     CHECK(readStagesEx(prev, &hasStages));
     memcpy(d, prev, 38); d[4] = (27000 >> 8); d[5] = (27000 & 255);
@@ -719,6 +721,63 @@ int main(void) {
     clearLodRollbackFailed();
     badCmd = -1;
 
+    /* L3 differentiation checks: dry-cell, BT fixed 125 Hz, rx LED gate, SPI whitelist */
+    pid = 0x0083; /* Basilisk X HyperSpeed: dry-cell AA */
+    CHECK(!readCharging(&v));
+    CHECK(readSetting(8, &v) && readSetting(9, &v));
+    pid = 0x0095; /* Orochi V2 Bluetooth: fixed 125 Hz read-only, dry-cell */
+    CHECK(!readCharging(&v));
+    CHECK(readSetting(0, &v) && v == 125);
+    CHECK(!writeSetting(0, 1000) && !writeSetting(0, 125));
+    CHECK(!readWirelessRateStored(&v));
+    {
+        int hv2 = 99, hvs = 99;
+        CHECK(probePollingCapabilities(&hv2, &hvs) && hv2 == 0 && hvs == 0);
+    }
+    pid = 0x00B7; /* Stock 1K mini dongle: no configurable receiver LED */
+    CHECK(!readSetting(14, &v) && !writeSetting(14, 1));
+    pid = 0x00C1; /* Native 8K dongle: configurable indicator LED */
+    CHECK(readSetting(14, &v));
+    pid = 0x00E5; /* Viper V4 Pro Gen-3 (Frame Sync): raw SPI blocked */
+    CHECK(!readSetting(2, &v) && !writeSetting(2, 1));
+    CHECK(!readSetting(12, &v) && !writeSetting(12, 1));
+    pid = 0x005C; /* 5G 16K: raw SPI blocked */
+    CHECK(!readSetting(2, &v) && !writeSetting(2, 1));
+    pid = 0x00C4; /* Focus X 26K: raw SPI blocked */
+    CHECK(!readSetting(2, &v) && !writeSetting(2, 1));
+    /* Corrupted 1..5 stage table must fail without falling back to 04:85 */
+    pid = 0x00B6; mockDpiStages = 1;
+    memset(stages, 0, sizeof stages); stages[0] = 1; stages[1] = 1; stages[2] = 2;
+    CHECK(!readStagesEx(prev, &hasStages));
+    /* Known-device invariant checks */
+    {
+        int a, b, cnt = 0;
+        const RazerDeviceInfo *tbl = knownRazerDevices(&cnt);
+        const RazerDeviceInfo *bt = findKnownRazerDevice(0x0095);
+        const RazerDeviceInfo *hp = findKnownRazerDevice(0x00B3);
+        const RazerDeviceInfo *dk = findKnownRazerDevice(0x00A4);
+        CHECK(tbl != NULL && cnt > 0);
+        for (a = 0; a < cnt; a++) {
+            CHECK(tbl[a].name && tbl[a].name[0] != 0);
+            if (devHasCap(&tbl[a], DEV_RX_POLLING_PROXY)) CHECK(tbl[a].pollingProto == POLL_V2_ONLY);
+            if (devHasCap(&tbl[a], DEV_DRY_CELL)) CHECK(!devCanQueryCharge(&tbl[a]));
+            for (b = a + 1; b < cnt; b++) CHECK(tbl[a].pid != tbl[b].pid);
+        }
+        CHECK(bt && bt->pollingProto == POLL_BT_FIXED && !devCanQueryCharge(bt));
+        CHECK(hp && dk && devHasCap(hp, DEV_RX_POLLING_PROXY) && devHasCap(dk, DEV_RX_POLLING_PROXY));
+    }
+    /* copyWide / appendWide boundary contract checks */
+    {
+        wchar_t buf[5] = L"xxxx";
+        CHECK(!copyWide(NULL, 5, L"abc") && !copyWide(buf, 0, L"abc"));
+        CHECK(copyWide(buf, 5, NULL) && buf[0] == 0);
+        CHECK(!copyWide(buf, 5, L"abcdef") && wcscmp(buf, L"abcd") == 0 && buf[4] == 0);
+        CHECK(copyWide(buf, 5, L"ab") && !appendWide(buf, 5, L"cdef") && wcscmp(buf, L"abcd") == 0 && buf[4] == 0);
+        CHECK(appendWide(buf, 5, NULL) && !appendWide(buf, 5, L"z") && wcscmp(buf, L"abcd") == 0);
+    }
+    /* Curve restore failure flag sanity */
+    clearCurveRestoreFailed();
+    CHECK(!lastCurveRestoreFailed());
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
     return 0;
 }

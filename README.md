@@ -22,6 +22,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
   - 回报率：优先探测 `00:C0`（兼容 2 字节与 1 字节回复格式；无线双槽写入失败时自动回滚运行时槽位；短回复 `-2`、不支持 `5`、失败 `3`、零载荷 `2` 可安全回退经典 `00:85`/`00:05`，真实 I/O 错 `-1` 与超时 `4` 绝不误回退；原生 HyperPolling 机型禁止写入回退 `00:05`）。
   - DPI：优先锁定 `04:86` 多档表（80B / 38B 自动探测并在写后沿用锁定长度回读，容忍非 V3P 鼠标归零或新档固件填充保留字），不支持时自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
   - LOD 与动态灵敏度：自动探测 `0B:85` 非对称 LOD 能力（不支持非对称的机型仅显示低/中/高三档），区分原厂未校准 `mode=0` 与对称低档，并在失败时上报回滚告警；`0B:92` / `0B:93` 读取受 `valid[11]` 门控。
+- **设备能力分级 / Capability Gating**：已纳入 Mouse Dock Pro (`0x00A4`) 与 HyperPolling 8K 接收器 (`0x00B3`) 的代理上限提示（35K DPI 受配对鼠标限制；`0x00B3`/`0x00A4` 的 `DEV_SPI_ALLOW` 因共享接收器暂缺实机配对 PID 探测而保留并受 `probeSensorHook()` 门控）；AA/AAA 干电池机型跳过 `07:84` 充电查询（`0x00E0` 暂待公开 OpenRazer/FreeRazer 数据库进一步确认）；蓝牙 `0x0095` 固定 125 Hz 只读；仅 6 款确认带可配置指示灯的接收器/底座（`0x00B3`/`0x00A4`/`0x00E6`/`0x00C1`/`0x00BF`/`0x009F`）开放接收器 LED 控制；Gen-3 机型（如 Viper V4 Pro `0x00E5`/`0x00E6` Frame Sync、Focus X 26K 等）屏蔽原厂未证实的旧版 SPI 寄存器。
 - **配置文件 / Profiles (`.rzp` / `.v3p`)**：导出为 `RazerProfile 2`（`.rzp`），兼容导入 `ViperProfile 1` 与 `ViperProfile 2`（`.v3p`），跨设备导入时自动限幅至当前设备 `maxDpi`。
 
 ## 编译与离线验收 / Build and Test

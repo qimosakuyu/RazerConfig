@@ -52,7 +52,8 @@ static int readStagesFixedLen(Byte table[38], int reqLen, int *outStatus)
         if (outStatus) *outStatus = 2;
         return 1;
     }
-    if (outStatus) *outStatus = (out[2] == 0) ? 2 : -1;
+    enum { STAGE_STATUS_EMPTY = 2, STAGE_STATUS_MALFORMED = -1 };
+    if (outStatus) *outStatus = (out[2] == 0 || out[2] > 5) ? STAGE_STATUS_EMPTY : STAGE_STATUS_MALFORMED;
     return 0;
 }
 
@@ -174,7 +175,7 @@ int readCharging(int *charging)
 {
     Byte a[2] = {0}, out[80];
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    if (!charging || !connectedPid() || !dev || (!dev->isWireless && !dev->hasBattery)) return 0;
+    if (!charging || !connectedPid() || !devCanQueryCharge(dev)) return 0;
     if (!commandStatus(7, 0x84, a, 2, out, NULL)) return 0;
     if (out[1] != 0 && out[1] != 1) return 0;
     *charging = out[1];
@@ -435,9 +436,9 @@ static int readPollingV2Ex(int selector, int *result, int *matchedLen, int *outS
     return 0;
 }
 
-static int isHyperPollingReceiver(int pid)
+static int deviceAllowsSpi(void)
 {
-    return pid == 0x00B3 || pid == 0x00A4;
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW);
 }
 
 static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
@@ -453,7 +454,7 @@ static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
         if (outStatus) *outStatus = st1;
         return 0;
     }
-    if (isHyperPollingReceiver(connectedPid())) {
+    if (devHasCap(lookupRazerDevice(connectedPid()), DEV_RX_POLLING_PROXY)) {
         Byte rq[2] = {1, 0}, out[80];
         int rst = -1;
         if (receiverCommandStatus(0, 0xc0, rq, 2, out, &rst)) {
@@ -477,7 +478,7 @@ static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
 int readWirelessRateStored(int *rate)
 {
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    if (!rate || !connectedPid() || !dev->isWireless) return 0;
+    if (!rate || !connectedPid() || !devHasCap(dev, DEV_WIRELESS) || dev->pollingProto == POLL_BT_FIXED) return 0;
     return readPollingStoredV2(rate, NULL, NULL);
 }
 
@@ -488,9 +489,10 @@ int probePollingCapabilities(int *hasV2, int *hasV2Stored)
     if (hasV2) *hasV2 = 0;
     if (hasV2Stored) *hasV2Stored = 0;
     if (!connectedPid()) return 0;
+    if (dev->pollingProto == POLL_BT_FIXED) return 1;
     if (readPollingV2Ex(0, &rate, NULL, &st)) {
         if (hasV2) *hasV2 = 1;
-        if (dev->isWireless) {
+        if (devHasCap(dev, DEV_WIRELESS)) {
             int st1 = -1;
             if (readPollingStoredV2(&rate, NULL, &st1)) {
                 if (hasV2Stored) *hasV2Stored = 1;
@@ -524,7 +526,9 @@ static int readPollingLegacy(int *result)
 static int pollingRead(int *result)
 {
     int st = -1;
+    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
     if (!connectedPid() || !result) return 0;
+    if (dev->pollingProto == POLL_BT_FIXED) { *result = 125; return 1; }
     if (readPollingV2Ex(0, result, NULL, &st)) return 1;
     if (!isFallbackStatus(st)) return 0;
     return readPollingLegacy(result);
@@ -536,10 +540,10 @@ static int pollingWrite(int value, int *result)
     Byte args[2] = {0}, out[80];
     int oldRate = 0, oldStored = 0, matchedLen = 2, st0 = -1, st1 = -1;
     int useV2 = 0, useStored = 0, useRxStored = 0;
-    if (!connectedPid() || !result || value > dev->maxPollingHz) return 0;
+    if (!connectedPid() || !result || dev->pollingProto == POLL_BT_FIXED || value > dev->maxPollingHz) return 0;
     if (readPollingV2Ex(0, &oldRate, &matchedLen, &st0)) {
         useV2 = 1;
-        if (dev->isWireless) {
+        if (devHasCap(dev, DEV_WIRELESS)) {
             int rxFlag = 0;
             if (readPollingStoredV2(&oldStored, &rxFlag, &st1)) {
                 if (rxFlag) useRxStored = 1;
@@ -548,7 +552,7 @@ static int pollingWrite(int value, int *result)
                 return 0;
             }
         }
-    } else if (!isFallbackStatus(st0) || dev->hasHyperPolling) {
+    } else if (!isFallbackStatus(st0) || dev->pollingProto == POLL_V2_ONLY) {
         return 0;
     }
 
@@ -812,6 +816,7 @@ int readReceiverSlotVersions(Byte ver[8])
 static int readReceiverLed(int *v)
 {
     Byte a[1] = {0}, out[80];
+    if (!devHasCap(lookupRazerDevice(connectedPid()), DEV_RX_LED)) return 0;
     if (!receiverCommandStatus(7, 0x90, a, 1, out, NULL) || out[0] > 3) return 0;
     *v = out[0];
     return 1;
@@ -821,6 +826,7 @@ static int writeReceiverLed(int v)
 {
     Byte a[1], out[80];
     int cur;
+    if (!devHasCap(lookupRazerDevice(connectedPid()), DEV_RX_LED)) return 0;
     if (v < 0 || v > 3 || !readReceiverLed(&cur)) return 0;
     if (cur == v) return 1;
     a[0] = (Byte)v;
@@ -836,7 +842,7 @@ int readSetting(int key, int *v)
     if (key == 14) return readReceiverLed(v);
     if (key == 12 || key == 13) {
         int val;
-        if (!spi(2, 0, key == 12 ? 0x56 : 0x40, 0, &val)) return 0;
+        if (!deviceAllowsSpi() || !spi(2, 0, key == 12 ? 0x56 : 0x40, 0, &val)) return 0;
         *v = key == 13 ? ((val >> 7) & 1) : (val == 0 ? 0 : val == 13 ? 1 : -1);
         return 1;
     }
@@ -844,7 +850,7 @@ int readSetting(int key, int *v)
     if (key == 1 || key == 10) return readLod(key, v);
     if (presetForKey(key)) {
         const Preset *p = presetForKey(key);
-        if (!readFields(p, raw)) return 0;
+        if (!deviceAllowsSpi() || !readFields(p, raw)) return 0;
         *v = presetIndex(p, raw);
         return 1;
     }
@@ -852,7 +858,7 @@ int readSetting(int key, int *v)
     if (key != 8 && key != 9) return 0;
     {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-        if (!dev || (!dev->isWireless && !dev->hasBattery)) return 0;
+        if (!devHasCap(dev, DEV_WIRELESS | DEV_BATTERY)) return 0;
     }
     if (!commandStatus(7, key == 8 ? 0x83 : 0x81, a, key == 8 ? 2 : 1, out, NULL)) return 0;
     if (key == 8) {
@@ -873,18 +879,18 @@ int writeSetting(int key, int v)
     if (key == 14) return writeReceiverLed(v);
     if (key == 12 || key == 13) {
         int cur, next, check, reg = key == 12 ? 0x56 : 0x40;
-        if ((v != 0 && v != 1) || !spi(2, 0, reg, 0, &cur)) return 0;
+        if (!deviceAllowsSpi() || (v != 0 && v != 1) || !spi(2, 0, reg, 0, &cur)) return 0;
         if (key == 12 && cur != 0 && cur != 13) return 0;
         next = key == 12 ? (v ? 13 : 0) : ((cur & 127) | (v << 7));
         return (next == cur || spi(1, 0, reg, next, &check)) &&
                spi(2, 0, reg, 0, &check) && check == next;
     }
     if (key == 1 || key == 10) return setLod(key, v);
-    if (presetForKey(key)) return applyPreset(presetForKey(key), v);
+    if (presetForKey(key)) return deviceAllowsSpi() && applyPreset(presetForKey(key), v);
     if (key == 0) return pollingWrite(v, &actual);
     if (key == 8 || key == 9) {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-        if (!dev || (!dev->isWireless && !dev->hasBattery)) return 0;
+        if (!devHasCap(dev, DEV_WIRELESS | DEV_BATTERY)) return 0;
         if (key == 8 && (v < 0 || v > SLEEP_MAX_SECONDS)) return 0;
         if (key == 9 && (v < BATTERY_LOW_MIN || v > BATTERY_LOW_MAX)) return 0;
     }
@@ -956,7 +962,7 @@ int readCustomCurve(float pts[CURVE_POINTS])
         memset(a, 0, sizeof a);
         a[0] = 0; a[1] = 3; a[2] = CURVE_POINTS; a[3] = (Byte)start; a[4] = (Byte)chunk;
         if (!commandStatus(11, 0x93, a, 5 + chunk * 4, out, NULL)) return 0;
-        if (out[1] != 3 || out[3] != (Byte)start || out[4] != (Byte)chunk) return 0;
+        if (out[1] != 3 || out[2] != CURVE_POINTS || out[3] != (Byte)start || out[4] != (Byte)chunk) return 0;
         for (i = 0; i < chunk; i++) {
             float fv;
             memcpy(&fv, out + 5 + i * 4, 4);
@@ -965,6 +971,18 @@ int readCustomCurve(float pts[CURVE_POINTS])
         }
     }
     return 1;
+}
+
+static int curveRestoreFailed = 0;
+
+int lastCurveRestoreFailed(void)
+{
+    return curveRestoreFailed;
+}
+
+void clearCurveRestoreFailed(void)
+{
+    curveRestoreFailed = 0;
 }
 
 static int restoreCurveMode(int prevMode)
@@ -982,6 +1000,7 @@ int writeCustomCurve(const float pts[CURVE_POINTS])
     Byte a[69], out[80];
     float verify[CURVE_POINTS];
     int start, chunk, i, prevMode = -1, ok = 0;
+    curveRestoreFailed = 0;
     if (!pts || !findKnownRazerDevice(connectedPid())) return 0;
     for (i = 0; i < CURVE_POINTS; i++) {
         if (!validCurveFloat(pts[i])) return 0;
@@ -999,6 +1018,9 @@ int writeCustomCurve(const float pts[CURVE_POINTS])
     if (!readCustomCurve(verify) || memcmp(verify, pts, CURVE_POINTS * sizeof(float)) != 0) goto cleanup;
     ok = 1;
 cleanup:
-    if (!restoreCurveMode(prevMode)) return 0;
+    if (!restoreCurveMode(prevMode) && !restoreCurveMode(prevMode)) {
+        curveRestoreFailed = 1;
+        return 0;
+    }
     return ok;
 }
