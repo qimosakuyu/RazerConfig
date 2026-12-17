@@ -14,6 +14,8 @@
 
 An offline, lightweight native Win32 x64 configuration utility for Razer gaming mice (`VID 0x1532`) with bilingual EN/ZH UI and a clean 4-tab layout (Basic, Advanced Sensor, Buttons, Button Mapping). **Works out of the box on stock firmware**; automatically enables live sensor register controls on any mouse whose firmware responds to the `0B:86` probe.
 
+> **最新更新报告与支持设备总表**：详见 [UPDATE_REPORT.md](UPDATE_REPORT.md)（当前已收录 **84 个 PID / 57 款独立雷蛇鼠标 + 2 款独立 8K 接收器/底座**，含每款基础设置上限与能力门控明细）。
+
 ## 支持特性 / Capabilities
 
 - **多机型自动识别与未知型号只读标灰 / Multi-device PID Table & Read-Only Unknown PIDs**：内置 Viper、DeathAdder、Basilisk、Cobra、Naga、Orochi、Pro Click 与 HyperPolling Wireless Dongle (`0x00B3`) 等常见实机 PID，准确区分原装 1K 无线接收器与原生 8K 设备、以及双模有线充电状态；未收录的 `VID 0x1532` 设备自动进入只读标灰模式（可查看与导出，传输层与界面层双重禁止写入）。
