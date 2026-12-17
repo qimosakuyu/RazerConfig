@@ -371,7 +371,7 @@ static int receiverResponds(HANDLE h) {
 
 static int probeInterfaceRank(HANDLE h, const RazerDeviceInfo *dev) {
     if (probeActiveTx(h, dev, NULL)) return 2;
-    if (dev && dev->hasReceiver && receiverResponds(h)) return 1;
+    if (devHasCap(dev, DEV_RECEIVER) && receiverResponds(h)) return 1;
     return 0;
 }
 
@@ -435,7 +435,7 @@ static void addInterface(const wchar_t *path) {
         }
         CloseHandle(h);
         if (rankNew > discoveredProbed[dupIdx]) {
-            lstrcpyW(devicePaths[dupIdx], path);
+            if (!copyWide(devicePaths[dupIdx], sizeof(devicePaths[dupIdx]) / sizeof(devicePaths[dupIdx][0]), path)) return;
             formatDisplayName(deviceNames[dupIdx], pid, path);
             discoveredProbed[dupIdx] = rankNew;
         }
@@ -443,8 +443,8 @@ static void addInterface(const wchar_t *path) {
     }
     CloseHandle(h);
     if (deviceCount >= DEVICE_LIMIT) return;
+    if (!copyWide(devicePaths[deviceCount], sizeof(devicePaths[deviceCount]) / sizeof(devicePaths[deviceCount][0]), path)) return;
     formatDisplayName(deviceNames[deviceCount], pid, path);
-    lstrcpyW(devicePaths[deviceCount], path);
     lstrcpynW(discoveredIdentities[deviceCount], pnpId, 128);
     discoveredPids[deviceCount] = pid;
     discoveredProbed[deviceCount] = -1;
@@ -556,7 +556,7 @@ int bindDevice(int index) {
             activeMouseOnlineFlag = 1;
             activeDev = dev;
             result = 1;
-        } else if (dev->hasReceiver && receiverResponds(h)) {
+        } else if (devHasCap(dev, DEV_RECEIVER) && receiverResponds(h)) {
             active = h;
             activePid = pid;
             activeTx = (dev->defaultTx && dev->defaultTx != RECEIVER_TX) ? dev->defaultTx : MOUSE_TX;
@@ -616,7 +616,7 @@ int receiverCommandStatus(int cls, int cmd, unsigned char *args, int len, unsign
     const RazerDeviceInfo *dev;
     enterTransport();
     dev = currentDeviceInfoUnlocked();
-    if (dev && dev->hasReceiver) {
+    if (devHasCap(dev, DEV_RECEIVER)) {
         ok = exchangeStatus(active, RECEIVER_TX, cls, cmd, args, len, out, &status);
         lastStatus = status;
     } else {
@@ -641,7 +641,7 @@ static int version(int isReceiver, BYTE *out) {
     dev = currentDeviceInfoUnlocked();
     txid = isReceiver ? RECEIVER_TX : (activeTx ? activeTx : MOUSE_TX);
     if (out) memset(out, 0, ARG_BYTES);
-    if (!isReceiver || (dev && dev->hasReceiver)) {
+    if (!isReceiver || devHasCap(dev, DEV_RECEIVER)) {
         if (exchange(active, txid, 0, 0x87, zeros, 4, out)) {
             if (out) out[79] = 1;
             ok = 1;
