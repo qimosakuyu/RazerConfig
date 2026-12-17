@@ -4,9 +4,9 @@
 
 > **未实机测试免责声明 / Untested on Real Hardware Disclaimer**
 >
-> 当前版本已完成 MinGW-w64 GCC (`-Wall -Wextra`) 零警告构建、**184 项**离线协议/边界单测、**26 项**传输与句柄安全单测、中英文 `--selftest` 及无实机界面验收，但**尚未在真实 USB/HID 雷蛇鼠标硬件上完成全机型实机通测**。未知 `VID 0x1532` PID 默认严格**只读**，不会下发写入命令。请在使用前先备份原配置，修改板载配置或搭配自定义 livehook 固件刷写均需自担风险。
+> 当前源码已针对 DeathAdder V3 Pro（`0x00B6`/`0x00C2` 有线、`0x00B7`/`0x00C3` 原装 1K 无线、`0x00B3` HyperPolling 8K 接收器）及常见雷蛇鼠标完成协议层与 UI 联动加固，并启用 `-Wall -Wextra -Werror` 严格编译门禁；**在正式使用前请在本机运行 `.\build.ps1` 重新编译生成 `RazerConfig.exe` 并完成实机核验**。未知 `VID 0x1532` PID 默认严格**只读且界面编辑项与“应用”按钮自动标灰**，仅支持查看与导出，禁止下发写入命令。请在使用前先备份原配置，修改板载配置或搭配自定义 livehook 固件刷写均需自担风险。
 >
-> This release has passed zero-warning AMD64 builds, **184** offline protocol/edge-case unit tests, **26** transport/handle safety tests, and bilingual UI `--selftest`, but has **NOT yet been tested on physical Razer USB/HID mice**. Unknown `VID 0x1532` PIDs default to strict **Read-Only** mode. Back up existing settings before applying changes; use at your own risk.
+> This release hardens protocol compatibility and UI gating for DeathAdder V3 Pro (`0x00B6`/`0x00C2` wired, `0x00B7`/`0x00C3` stock 1K wireless, `0x00B3` HyperPolling 8K dongle) and common Razer mice under `-Wall -Wextra -Werror`. **Run `.\build.ps1` locally to rebuild `RazerConfig.exe` and verify on physical hardware before daily use.** Unknown `VID 0x1532` PIDs default to strict **Read-Only mode with edit controls and Apply visibly greyed out**. Back up existing settings before applying changes; use at your own risk.
 
 ![RazerConfig Preview](assets/preview.png)
 
@@ -16,13 +16,13 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 
 ## 支持特性 / Capabilities
 
-- **多机型自动识别 / Multi-device PID Table & Fallback**：内置 Viper V4 Pro / V3 Pro / V3 Pro SE / V3 HyperSpeed / V2 Pro / 8KHz / Mini SE / Mini / Ultimate、DeathAdder V4 Pro / V3 / V3 Pro / V3 HyperSpeed / V2、Basilisk V3 / V3 35K / V3 Pro / V3 Pro 35K / V3 X HS、Cobra / Pro / HyperSpeed、Naga V2 Pro / HS、Orochi V2、Pro Click V2、HyperPolling Wireless Dongle 等 80+ 实机 PID，并对未知未来 `VID 0x1532` 鼠标提供通用能力探测与回退。
-- **TXID 自动探测与休眠隔离 / TXID Auto-Probe**：连接时按 `defaultTx -> 0x1F -> 0x3F` 探测鼠标通信通道（`00:81` / `00:87`），`RECEIVER_TX = 0xFF` 严格隔离给无线接收器命令；按 PnP 容器/父节点去重同一物理鼠标的多个 `MI_xx` 接口。
-- **协议自适应回退 / Protocol Fallbacks**：
-  - 回报率：优先探测 `00:C0`（无线仅在 `isWireless` 时查存储槽位，有线 8K 如 DeathAdder V3 不发接收器命令），遇到 `0x05`（NOT_SUPPORTED）自动回退经典 `00:85` / `00:05`（`125/250/500/1000 Hz`）。
-  - DPI：优先探测 `04:86` 多档表（写入校验容忍非 V3P 鼠标保留字节 `0x0000`），遇到 `0x05` 自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
-  - 动态灵敏度：`0B:92` / `0B:93` 读取受 `valid[11]` 门控，避免旧机型无效重试；按键映射支持 `1..16` 逻辑按键。
-- **配置文件 / Profiles (`.rzp` / `.v3p`)**：导出为 `RazerProfile 2`（`.rzp`），完全向下兼容导入 `ViperProfile 1` 与 `ViperProfile 2`（`.v3p`），跨设备导入时自动将 DPI 限幅至当前设备 `maxDpi` 并跳过当前设备不支持的可选字段。
+- **多机型自动识别与未知型号只读标灰 / Multi-device PID Table & Read-Only Unknown PIDs**：内置 Viper、DeathAdder、Basilisk、Cobra、Naga、Orochi、Pro Click 与 HyperPolling Wireless Dongle (`0x00B3`) 等常见实机 PID，准确区分原装 1K 无线接收器与原生 8K 设备、以及双模有线充电状态；未收录的 `VID 0x1532` 设备自动进入只读标灰模式（可查看与导出，传输层与界面层双重禁止写入）。
+- **TXID 自动探测与休眠隔离 / TXID Auto-Probe**：连接时按 `defaultTx -> 0x1F -> 0x3F` 探测鼠标通信通道（`00:81` / `00:87`），`RECEIVER_TX = 0xFF` 严格隔离给无线接收器命令；按 PnP 容器/父节点去重同一物理鼠标的多个 `MI_xx` 接口，并支持多设备共存时自动绑定首个响应设备。
+- **协议自适应回退与回滚保护 / Protocol Fallbacks & Rollback**：
+  - 回报率：优先探测 `00:C0`（兼容 2 字节与 1 字节回复格式；无线双槽写入失败时自动回滚运行时槽位；短回复 `-2`、不支持 `5`、失败 `3`、零载荷 `2` 可安全回退经典 `00:85`/`00:05`，真实 I/O 错 `-1` 与超时 `4` 绝不误回退；原生 HyperPolling 机型禁止写入回退 `00:05`）。
+  - DPI：优先锁定 `04:86` 多档表（80B / 38B 自动探测并在写后沿用锁定长度回读，容忍非 V3P 鼠标归零或新档固件填充保留字），不支持时自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
+  - LOD 与动态灵敏度：自动探测 `0B:85` 非对称 LOD 能力（不支持非对称的机型仅显示低/中/高三档），区分原厂未校准 `mode=0` 与对称低档，并在失败时上报回滚告警；`0B:92` / `0B:93` 读取受 `valid[11]` 门控。
+- **配置文件 / Profiles (`.rzp` / `.v3p`)**：导出为 `RazerProfile 2`（`.rzp`），兼容导入 `ViperProfile 1` 与 `ViperProfile 2`（`.v3p`），跨设备导入时自动限幅至当前设备 `maxDpi`。
 
 ## 编译与离线验收 / Build and Test
 
@@ -30,7 +30,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-默认使用 MinGW-w64 GCC（`-Wall -Wextra -mwindows -Os -s`），也可传 `-Compiler` 指定其他 `gcc.exe` 或 `tcc.exe`。脚本自动运行 `check-settings.c`、`check-transport.c`、AMD64 PE 校验以及 `--selftest --en` / `--selftest --zh`，输出 `RazerConfig.exe`。
+默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、AMD64 PE 签名校验以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
 
 可用 `RazerConfig.exe --preview --zh` 或 `--preview --en` 进行离线预览（不访问任何 HID 设备）。
 

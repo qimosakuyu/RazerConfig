@@ -137,7 +137,7 @@ static int parseProfileFile(const wchar_t *path, int *outVer, int *outCount, int
         } else if (strcmp(word, "CustomCurve250") == 0) {
             char hex[CURVE_POINTS * 8 + 2];
             int k;
-            if (gotCurve250 || fscanf(f, "%2001s", hex) != 1 || strlen(hex) != CURVE_POINTS * 8) {
+            if (gotCurve250 || gotNodes || fscanf(f, "%2001s", hex) != 1 || strlen(hex) != CURVE_POINTS * 8) {
                 valid = 0; break;
             }
             for (k = 0; k < CURVE_POINTS; k++) {
@@ -160,7 +160,7 @@ static int parseProfileFile(const wchar_t *path, int *outVer, int *outCount, int
             if (curve250Seen) *curve250Seen = 1;
         } else if (strcmp(word, "CustomCurveNodes") == 0) {
             int n[5], k;
-            if (gotNodes || fscanf(f, "%d %d %d %d %d", &n[0], &n[1], &n[2], &n[3], &n[4]) != 5) {
+            if (gotNodes || gotCurve250 || fscanf(f, "%d %d %d %d %d", &n[0], &n[1], &n[2], &n[3], &n[4]) != 5) {
                 valid = 0; break;
             }
             for (k = 0; k < 5; k++) if (n[k] < 25 || n[k] > 300) { valid = 0; break; }
@@ -219,7 +219,7 @@ static int exportProfileToFile(const wchar_t *path) {
     for (i = 0; i < KEYS; i++) {
         if ((state.valid[i] || snap.changed[i]) && (i == 7 || state.value[i] >= 0 || snap.changed[i])) {
             int val = (i == 1 && marks[1]) ? choice(201) : snap.changed[i] ? snap.desired[i] : state.value[i];
-            if (i == 10 && (!state.valid[1] || choice(201) != 3) && !state.valid[10]) continue;
+            if (i == 10 && (!state.valid[1] || choice(201) != 3)) continue;
             expSeen[i] = 1;
             expVals[i] = val;
             pos += _snprintf(buf + pos, sizeof(buf) - pos, "Setting %d %d\n", i, val);
@@ -344,6 +344,9 @@ static int importProfileFromFile(const wchar_t *path, int *outSkippedHook, int *
                          !((seen[1] && values[1] == 3) || (!seen[1] && state.value[1] == 3))))) {
             seen[i] = 0; skippedOpt = 1; continue;
         }
+        if (i == 1 && values[1] == 3 && !state.hasAsymLod) {
+            seen[1] = 0; seen[10] = 0; skippedOpt = 1; continue;
+        }
         if (state.valid[i] && values[i] == state.value[i]) continue;
         if (!selectValue(i, values[i], 0)) {
             if (i == 0 && isKnownPollingRate(values[0])) {
@@ -358,7 +361,7 @@ static int importProfileFromFile(const wchar_t *path, int *outSkippedHook, int *
         if (!state.valid[i] || values[i] != state.value[i]) selectValue(i, values[i], 1);
         marks[i] = values[i] != state.value[i];
     }
-    if (seen[1] && values[1] == 3) marks[10] = 1;
+    if (seen[1] && values[1] == 3 && (!state.valid[10] || values[10] != state.value[10] || state.value[1] != 3)) marks[10] = 1;
     importStageDraft(count, active, axes);
     for (i = 0; i < 4; i++) {
         if (thSeen[i]) {
@@ -388,8 +391,11 @@ static int importProfileFromFile(const wchar_t *path, int *outSkippedHook, int *
         }
     }
     rendering = 0;
-    EnableWindow(ui(210), choice(201) == 3);
-    EnableWindow(ui(211), choice(201) == 3);
+    {
+        int asymOn = isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3;
+        EnableWindow(ui(210), asymOn);
+        EnableWindow(ui(211), asymOn);
+    }
     syncCurveControlsForMode();
     inputsChanged();
     if (outSkippedHook) *outSkippedHook = skippedHook;

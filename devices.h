@@ -10,8 +10,9 @@ typedef struct {
     int maxDpi;
     int maxPollingHz;
     int isWireless;
-    int hasHyperPolling;
+    int hasHyperPolling; /* 1 only if this PID natively supports 8K polling (disables legacy 00:05 write fallback). */
     int hasReceiver;
+    int hasBattery;      /* 1 if mouse has battery or receiver can proxy battery queries. */
 } RazerDeviceInfo;
 
 /* Returns NULL if the PID is not in the known Razer mouse table. */

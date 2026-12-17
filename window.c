@@ -44,7 +44,7 @@ static void fakeDevice(void) {
     int demoValues[KEYS] = {1000, 1, 4, 0, 1, 0, 0, 0, 300, 10, 0x0603, 0, 0, 1, 1, 1, 0};
     unsigned char sample[] = {1, 15, 9};
     applyDeviceCapsForPid(&state, 0xc1);
-    state.hasPollingV2 = 1; state.hasPollingV2Stored = 1;
+    state.hasPollingV2 = 1; state.hasPollingV2Stored = 1; state.hasAsymLod = 1;
     state.hasDpiStages = 1; state.hasDynSens = 1; state.mapCount = 8;
     memcpy(state.fw, sample, 3); state.fw[79] = 1;
     state.battery = 100; state.charge = 1; state.rxConn = 1; state.rxSlots = 1;
@@ -74,6 +74,9 @@ static void fakeDevice(void) {
 
 static const wchar_t *connectionStatus(int wirelessNoReply) {
     if (online) {
+        if (!offline && !findKnownRazerDevice(state.pid))
+            return tr(L"Read-only mode (unknown PID). Settings can be viewed and exported, but writes are disabled.",
+                      L"只读模式（未收录型号，仅查看与导出，已禁用写入）。");
         if (state.hook == 0)
             return tr(L"Stock-compatible mode. Native settings available; sensor extension unavailable.",
                       L"原厂兼容模式：原生设置可用，高级寄存器项已停用。");
@@ -277,7 +280,7 @@ static void restoreSavedDraftIfMatching(void) {
         if (needsSensorHook(i) && (state.hook != 1 || !state.valid[i])) continue;
         marks[i] = 1;
         if (i == 7 || i == 8 || i == 9) SetWindowTextW(ui(keyToId(i)), savedDraft.editText[i - 7]);
-        else if (i == 10) {
+        else if (i == 10 && state.hasAsymLod) {
             choose(201, 3); marks[1] = 1;
             SetWindowTextW(ui(210), savedDraft.editText[3]); SetWindowTextW(ui(211), savedDraft.editText[4]);
         }
@@ -318,8 +321,8 @@ static void restoreSavedDraftIfMatching(void) {
         memcpy(pendingCurve, savedDraft.keepCurve, sizeof pendingCurve);
         curveNodesFromTable(pendingCurve, pendingNodes);
     }
-    EnableWindow(ui(210), online && choice(201) == 3);
-    EnableWindow(ui(211), online && choice(201) == 3);
+    EnableWindow(ui(210), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
+    EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
     rendering = 0;
     syncCurveControlsForMode();
     inputsChanged();
@@ -470,9 +473,10 @@ static void done(void) {
             ? tr(L"Both layers read.", L"两层映射已读回。")
             : tr(L"Layer read incomplete.", L"按键层读取不完整。"));
     } else if (action == APPLY_CONFIG) {
-        int rollbackWarn = lastPresetRollbackFailed();
+        int rollbackWarn = lastPresetRollbackFailed() || lastLodRollbackFailed();
         int finalVerified = verifyFinalApplySnapshot(&job);
         clearPresetRollbackFailed();
+        clearLodRollbackFailed();
         syncRatePersistState(&job, 1);
         if (!job.failed && finalVerified && state.fwOK && !ratePersistPending) {
             retainDormantSensorDrafts(&job);
@@ -544,6 +548,7 @@ static void handleControl(int id, int event) {
         }
         if (!collect()) { status(tr(L"Check the highlighted values first.", L"输入值超出范围，请先修正。")); return; }
         clearPresetRollbackFailed();
+        clearLodRollbackFailed();
         begin(APPLY_CONFIG); return;
     }
     if (id == 103 && event == BN_CLICKED) {
@@ -574,8 +579,8 @@ static void handleControl(int id, int event) {
             }
         }
         pendingActive = active; setStageCount(count);
-        EnableWindow(ui(210), online && choice(201) == 3);
-        EnableWindow(ui(211), online && choice(201) == 3);
+        EnableWindow(ui(210), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
+        EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
         choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, target, 0); choose(513, donor);
         rendering = 0; syncCurveControlsForMode(); inputsChanged();
         SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig");
@@ -583,6 +588,7 @@ static void handleControl(int id, int event) {
         return;
     }
     if (id == 102 && event == BN_CLICKED) {
+        ratePersistPending = 0; ratePersistTarget = 0;
         if (offline) { clearChanges(); render(); return; }
         refresh(selectedPath, SCAN); return;
     }
@@ -591,7 +597,8 @@ static void handleControl(int id, int event) {
         if (i >= 0 && i < deviceCount) refresh(devicePaths[i], OPEN_DEVICE);
         return;
     }
-    if (id == 108 || id == 109) { if (event == BN_CLICKED) profile(id == 108); return; }
+    if (id == 108) { if (event == BN_CLICKED) profile(1); return; }
+    if (id == 109) { if (event == BN_CLICKED && isDeviceEditable()) profile(0); return; }
     if (id == 503 && event == BN_CLICKED) {
         if (offline || !online || !startTiming(root, selectedPath)) {
             SetWindowTextW(ui(505), tr(L"Select a connected device for timing.", L"请连接并选择设备后测速。"));
@@ -617,7 +624,7 @@ static void handleControl(int id, int event) {
         if (offline) { maps(); return; }
         memset(&job, 0, sizeof job); job.before = state; begin(MAPPING); return;
     }
-    if (!online) return;
+    if (!isDeviceEditable()) return;
     if (id == 215 && event == CBN_SELCHANGE) {
         int count = choice(215) + 1;
         if (count >= 1 && count <= 5) setStageCount(count);
@@ -654,11 +661,14 @@ static void handleControl(int id, int event) {
         marks[key] = 1;
         if (id == 212) syncCurveControlsForMode();
         if (id == 201) {
-            int asym = choice(201) == 3;
+            int asym = state.hasAsymLod && choice(201) == 3;
             EnableWindow(ui(210), asym); EnableWindow(ui(211), asym);
             if (asym) {
-                if (!GetWindowTextLengthW(ui(210)) && !GetWindowTextLengthW(ui(211))) {
+                int tmpPair;
+                if (!valueFromUI(10, &tmpPair)) {
+                    rendering = 1;
                     integerText(210, 2); integerText(211, 1);
+                    rendering = 0;
                 }
                 marks[10] = 1;
             } else {
@@ -691,7 +701,7 @@ static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CREATE: root = w; rebuild(); return 0;
     case WM_COMMAND: handleControl(LOWORD(wp), HIWORD(wp)); return 0;
     case WM_HSCROLL:
-        if (!rendering && lp) {
+        if (!rendering && isDeviceEditable() && lp) {
             int id = GetDlgCtrlID((HWND)lp);
             if ((id >= 400 && id < 405) || (id >= 410 && id < 415))
                 integerText(id + 20, (int)SendMessageW((HWND)lp, TBPOS, 0, 0));

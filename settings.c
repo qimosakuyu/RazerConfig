@@ -7,9 +7,18 @@ typedef unsigned char Byte;
 int connectedPid(void);
 int lastCommandStatus(void);
 int command(int cls, int cmd, Byte *args, int len, Byte out[80]);
+int commandStatus(int cls, int cmd, Byte *args, int len, Byte out[80], int *outStatus);
 int receiverCommand(int cls, int cmd, Byte *args, int len, Byte out[80]);
+int receiverCommandStatus(int cls, int cmd, Byte *args, int len, Byte out[80], int *outStatus);
 
 static int be16(const Byte *p) { return (p[0] << 8) | p[1]; }
+
+/* 5 = NOT_SUPPORTED, 3 = FAILURE, 2 = zeroed/echoed payload, -2 = ST_SHORT_REPLY.
+   Real I/O errors (-1), BUSY (1), and TIMEOUT (4) NEVER trigger protocol fallback. */
+static int isFallbackStatus(int st)
+{
+    return st == 5 || st == 3 || st == 2 || st == -2;
+}
 
 static int deviceMaxDpi(void)
 {
@@ -28,36 +37,69 @@ static int stagesValid(const Byte t[38])
     return 1;
 }
 
-int readStagesEx(Byte table[38], int *hasStages)
+static int readStagesFixedLen(Byte table[38], int reqLen, int *outStatus)
 {
-    Byte req[80] = {1}, req85[7] = {1, 0, 0, 0, 0, 0, 0}, out[80];
-    int maxDpi = deviceMaxDpi(), fallback85 = 0;
-    if (!table) return 0;
-    if (command(4, 0x86, req, 80, out)) {
-        if (stagesValid(out)) {
-            memset(table, 0, 38);
-            memcpy(table, out, 3 + 7 * out[2]);
-            if (hasStages) *hasStages = 1;
-            return 1;
-        }
-        if (out[2] == 0) fallback85 = 1;
-        else return 0;
-    } else {
-        int st = lastCommandStatus();
-        if (st == 5 || st == 3) fallback85 = 1;
+    Byte req[80] = {1}, out[80];
+    int st = -1;
+    if (!table || (reqLen != 80 && reqLen != 38)) return 0;
+    if (!commandStatus(4, 0x86, req, reqLen, out, &st)) {
+        if (outStatus) *outStatus = st;
+        return 0;
     }
-    if (fallback85 && command(4, 0x85, req85, 7, out)) {
-        int x = be16(out + 1), y = be16(out + 3);
-        if (x < 100 || x > maxDpi || y < 100 || y > maxDpi) return 0;
+    if (stagesValid(out)) {
         memset(table, 0, 38);
-        table[0] = 1; table[1] = 1; table[2] = 1;
-        table[3] = 1;
-        table[4] = out[1]; table[5] = out[2];
-        table[6] = out[3]; table[7] = out[4];
-        if (hasStages) *hasStages = 0;
+        memcpy(table, out, 3 + 7 * out[2]);
+        if (outStatus) *outStatus = 2;
         return 1;
     }
+    if (outStatus) *outStatus = (out[2] == 0) ? 2 : -1;
     return 0;
+}
+
+static int readSingleDpi(Byte table[38])
+{
+    Byte req85[7] = {1, 0, 0, 0, 0, 0, 0}, out[80];
+    int maxDpi = deviceMaxDpi(), x, y;
+    if (!table || !commandStatus(4, 0x85, req85, 7, out, NULL)) return 0;
+    if (out[0] != 0 && out[0] != 1) return 0;
+    x = be16(out + 1);
+    y = be16(out + 3);
+    if (x < 100 || x > maxDpi || y < 100 || y > maxDpi) return 0;
+    memset(table, 0, 38);
+    table[0] = 1; table[1] = 1; table[2] = 1;
+    table[3] = 1;
+    table[4] = out[1]; table[5] = out[2];
+    table[6] = out[3]; table[7] = out[4];
+    return 1;
+}
+
+static int readStagesInternal(Byte table[38], int *hasStages, int *stageLen)
+{
+    int st = -1;
+    if (!table) return 0;
+    if (readStagesFixedLen(table, 80, &st)) {
+        if (hasStages) *hasStages = 1;
+        if (stageLen) *stageLen = 80;
+        return 1;
+    }
+    if (isFallbackStatus(st)) {
+        if (readStagesFixedLen(table, 38, &st)) {
+            if (hasStages) *hasStages = 1;
+            if (stageLen) *stageLen = 38;
+            return 1;
+        }
+        if (isFallbackStatus(st) && readSingleDpi(table)) {
+            if (hasStages) *hasStages = 0;
+            if (stageLen) *stageLen = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int readStagesEx(Byte table[38], int *hasStages)
+{
+    return readStagesInternal(table, hasStages, NULL);
 }
 
 int readStages(Byte table[38])
@@ -77,14 +119,14 @@ int factoryStageCpi(int index)
 int writeStages(Byte previous[38], Byte desired[38])
 {
     Byte fresh[38], req[80] = {0}, out[80];
-    int i, size, hasStages = 0, hasStages2 = 0;
-    if (!previous || !desired || !findKnownRazerDevice(connectedPid()) || !stagesValid(desired) || !readStagesEx(fresh, &hasStages)) return 0;
+    int i, size, hasStages = 0, stageLen = 80;
+    if (!previous || !desired || !findKnownRazerDevice(connectedPid()) || !stagesValid(desired) || !readStagesInternal(fresh, &hasStages, &stageLen)) return 0;
     if (memcmp(previous, fresh, 38)) return 0;
     if (!hasStages) {
         Byte req05[7] = {1, desired[4], desired[5], desired[6], desired[7], 0, 0};
         if (desired[2] != 1 || desired[1] != 1) return 0;
         if (memcmp(fresh + 3, desired + 3, 5) == 0) return 1;
-        if (!command(4, 0x05, req05, 7, out) || !readStagesEx(fresh, &hasStages2) || hasStages2) return 0;
+        if (!commandStatus(4, 0x05, req05, 7, out, NULL) || !readSingleDpi(fresh)) return 0;
         return fresh[2] == 1 && memcmp(fresh + 3, desired + 3, 5) == 0;
     }
     for (i = 0; i < desired[2]; ++i) {
@@ -94,12 +136,14 @@ int writeStages(Byte previous[38], Byte desired[38])
     size = 3 + 7 * desired[2];
     if (!memcmp(fresh, desired, size)) return 1;
     memcpy(req, desired, size);
-    if (!command(4, 6, req, 80, out) || !readStagesEx(fresh, &hasStages2) || !hasStages2) return 0;
+    if (!commandStatus(4, 6, req, stageLen == 38 ? 38 : 80, out, NULL) ||
+        !readStagesFixedLen(fresh, stageLen == 38 ? 38 : 80, NULL)) return 0;
     if (fresh[0] != desired[0] || fresh[1] != desired[1] || fresh[2] != desired[2]) return 0;
     for (i = 0; i < desired[2]; ++i) {
         int o = 3 + 7 * i;
         if (memcmp(fresh + o, desired + o, 5) != 0) return 0;
-        if (memcmp(fresh + o + 5, desired + o + 5, 2) != 0 &&
+        if (i < previous[2] &&
+            memcmp(fresh + o + 5, desired + o + 5, 2) != 0 &&
             (fresh[o + 5] != 0 || fresh[o + 6] != 0)) return 0;
     }
     return 1;
@@ -108,35 +152,39 @@ int writeStages(Byte previous[38], Byte desired[38])
 int readActiveStage(int *stage)
 {
     Byte a[1] = {0}, out[80];
-    if (!stage || !command(4, 0x80, a, 1, out) || out[0] < 1 || out[0] > 5) return 0;
+    if (!stage || !commandStatus(4, 0x80, a, 1, out, NULL) || out[0] < 1 || out[0] > 5) return 0;
     *stage = out[0];
     return 1;
 }
 
 int writeActiveStage(int stage)
 {
-    Byte a[1], out[80];
-    int cur;
+    Byte a[1], table[38], out[80];
+    int cur, hasStages = 0;
     if (stage < 1 || stage > 5 || !findKnownRazerDevice(connectedPid())) return 0;
+    if (!readStagesEx(table, &hasStages) || !hasStages || stage > table[2]) return 0;
     if (!readActiveStage(&cur)) return 0;
     if (cur == stage) return 1;
     a[0] = (Byte)stage;
-    if (!command(4, 0x00, a, 1, out)) return 0;
+    if (!commandStatus(4, 0x00, a, 1, out, NULL)) return 0;
     return readActiveStage(&cur) && cur == stage;
 }
 
 int readCharging(int *charging)
 {
     Byte a[2] = {0}, out[80];
-    if (!charging || !command(7, 0x84, a, 2, out)) return 0;
-    *charging = out[1] ? 1 : 0;
+    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
+    if (!charging || !connectedPid() || !dev || (!dev->isWireless && !dev->hasBattery)) return 0;
+    if (!commandStatus(7, 0x84, a, 2, out, NULL)) return 0;
+    if (out[1] != 0 && out[1] != 1) return 0;
+    *charging = out[1];
     return 1;
 }
 
 int readReceiverConn(int *bitmap)
 {
     Byte a[1] = {0}, out[80];
-    if (!bitmap || !receiverCommand(0, 0xb8, a, 1, out)) return 0;
+    if (!bitmap || !receiverCommandStatus(0, 0xb8, a, 1, out, NULL)) return 0;
     *bitmap = out[0];
     return 1;
 }
@@ -146,13 +194,13 @@ int readMappingEx(int layer, int *count, Byte ids[MAX_MAP_BUTTONS], Byte records
     Byte args[80] = {0}, out[80], list[MAX_MAP_BUTTONS], rows[MAX_MAP_BUTTONS][7];
     int i, j, n;
     if (!ids || !records || (layer != 0 && layer != 1)) return 0;
-    if (!command(2, 0x84, args, 80, out) || out[0] < 1 || out[0] > MAX_MAP_BUTTONS) return 0;
+    if (!commandStatus(2, 0x84, args, 80, out, NULL) || out[0] < 1 || out[0] > MAX_MAP_BUTTONS) return 0;
     n = out[0];
     memcpy(list, out + 1, (size_t)n);
     for (i = 0; i < n; ++i) {
         for (j = 0; j < i; ++j) if (list[i] == list[j]) return 0;
         args[1] = list[i]; args[2] = (Byte)layer;
-        if (!command(2, 0x8c, args, 80, out) || out[0] != 0 || out[1] != list[i]) return 0;
+        if (!commandStatus(2, 0x8c, args, 80, out, NULL) || out[0] != 0 || out[1] != list[i]) return 0;
         memcpy(rows[i], out + 3, 7);
     }
     memcpy(ids, list, (size_t)n);
@@ -177,25 +225,25 @@ int readMapping(int layer, Byte ids[8], Byte records[8][7])
 int copyAssignment(int layer, int target, int source, const Byte *expected, const Byte *donor)
 {
     Byte a[80] = {0}, dest[80], other[80], src[80], check[80];
-    if ((layer != 0 && layer != 1) || target == source || !expected || !donor) return 0;
+    if ((layer != 0 && layer != 1) || target == source || !expected || !donor || !findKnownRazerDevice(connectedPid())) return 0;
     a[1] = (Byte)source; a[2] = (Byte)layer;
-    if (!command(2, 0x8c, a, 80, src) || src[0] != 0 || src[1] != source || memcmp(src + 3, donor, 7)) return 0;
+    if (!commandStatus(2, 0x8c, a, 80, src, NULL) || src[0] != 0 || src[1] != source || memcmp(src + 3, donor, 7)) return 0;
     a[1] = (Byte)target; a[2] = (Byte)(1 - layer);
-    if (!command(2, 0x8c, a, 80, other) || other[0] != 0 || other[1] != target) return 0;
+    if (!commandStatus(2, 0x8c, a, 80, other, NULL) || other[0] != 0 || other[1] != target) return 0;
     a[2] = (Byte)layer;
-    if (!command(2, 0x8c, a, 80, dest) || dest[0] != 0 || dest[1] != target || memcmp(dest + 3, expected, 7)) return 0;
+    if (!commandStatus(2, 0x8c, a, 80, dest, NULL) || dest[0] != 0 || dest[1] != target || memcmp(dest + 3, expected, 7)) return 0;
     if ((dest[2] != 0) != layer) return 0;
     if (!memcmp(expected, donor, 7)) return 1;
     a[2] = dest[2]; memcpy(a + 3, src + 3, 7);
-    if (!command(2, 0x0c, a, 80, check) || !command(2, 0x8c, a, 80, check) || memcmp(check, dest, 3) || memcmp(check + 3, donor, 7)) return 0;
+    if (!commandStatus(2, 0x0c, a, 80, check, NULL) || !commandStatus(2, 0x8c, a, 80, check, NULL) || memcmp(check, dest, 3) || memcmp(check + 3, donor, 7)) return 0;
     a[2] = (Byte)(1 - layer);
-    return command(2, 0x8c, a, 80, check) && !memcmp(other, check, 10);
+    return commandStatus(2, 0x8c, a, 80, check, NULL) && !memcmp(other, check, 10);
 }
 
 static int spi(int op, int bank, int reg, int val, int *outVal)
 {
     Byte a[4] = {(Byte)op, (Byte)bank, (Byte)reg, (Byte)val}, out[80];
-    if (!command(11, 0x86, a, 4, out)) return 0;
+    if (!commandStatus(11, 0x86, a, 4, out, NULL)) return 0;
     if (out[0] != 0xaa || out[1] != bank || out[2] != reg) return 0;
     if (outVal) *outVal = out[3];
     return 1;
@@ -322,51 +370,139 @@ static int applyPreset(const Preset *p, int v)
     return 1;
 }
 
-static int readPollingV2(int selector, int *result)
+static int decodePollingV2Code(int code)
 {
     static const int hz[] = {8000, 4000, 2000, 1000, 500, 250, 125};
+    int i;
+    for (i = 0; i < 7; ++i) {
+        if (code == (1 << i)) return hz[i];
+    }
+    return 0;
+}
+
+static int encodePollingV2Code(int rate)
+{
+    static const int hz[] = {8000, 4000, 2000, 1000, 500, 250, 125};
+    int i;
+    for (i = 0; i < 7; ++i) {
+        if (hz[i] == rate) return 1 << i;
+    }
+    return 0;
+}
+
+static int readPollingV2Fixed(int selector, int reqLen, int *result, int *outStatus)
+{
     Byte args[2] = {(Byte)selector, 0}, out[80];
-    int i, code;
-    if (!command(0, 0xc0, args, 2, out) || out[0] != selector) return 0;
-    code = out[1];
-    for (i = 0; i < 7 && code != (1 << i); ++i) {}
-    if (i == 7) return 0;
-    *result = hz[i];
-    return 1;
+    int rate = 0, st = -1;
+    if (!result || (reqLen != 1 && reqLen != 2)) return 0;
+    if (!commandStatus(0, 0xc0, args, reqLen, out, &st)) {
+        if (outStatus) *outStatus = st;
+        return 0;
+    }
+    if (reqLen == 2) {
+        if (out[0] == selector) rate = decodePollingV2Code(out[1]);
+    } else {
+        rate = (out[0] == 0) ? decodePollingV2Code(out[1]) : decodePollingV2Code(out[0]);
+    }
+    if (rate) {
+        *result = rate;
+        if (outStatus) *outStatus = 2;
+        return 1;
+    }
+    if (outStatus) *outStatus = 2;
+    return 0;
+}
+
+static int readPollingV2Ex(int selector, int *result, int *matchedLen, int *outStatus)
+{
+    int st = -1;
+    if (!result) return 0;
+    if (readPollingV2Fixed(selector, 2, result, &st)) {
+        if (matchedLen) *matchedLen = 2;
+        if (outStatus) *outStatus = 2;
+        return 1;
+    }
+    if (selector == 0 && isFallbackStatus(st)) {
+        int st1 = -1;
+        if (readPollingV2Fixed(0, 1, result, &st1)) {
+            if (matchedLen) *matchedLen = 1;
+            if (outStatus) *outStatus = 2;
+            return 1;
+        }
+        st = st1;
+    }
+    if (outStatus) *outStatus = st;
+    return 0;
+}
+
+static int isHyperPollingReceiver(int pid)
+{
+    return pid == 0x00B3 || pid == 0x00A4;
+}
+
+static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
+{
+    int st1 = -1;
+    if (useRx) *useRx = 0;
+    if (rate) *rate = 0;
+    if (readPollingV2Ex(1, rate, NULL, &st1)) {
+        if (outStatus) *outStatus = 2;
+        return 1;
+    }
+    if (!isFallbackStatus(st1)) {
+        if (outStatus) *outStatus = st1;
+        return 0;
+    }
+    if (isHyperPollingReceiver(connectedPid())) {
+        Byte rq[2] = {1, 0}, out[80];
+        int rst = -1;
+        if (receiverCommandStatus(0, 0xc0, rq, 2, out, &rst)) {
+            int rRate = (out[0] == 1) ? decodePollingV2Code(out[1]) : 0;
+            if (rRate) {
+                if (useRx) *useRx = 1;
+                if (rate) *rate = rRate;
+                if (outStatus) *outStatus = 2;
+                return 1;
+            }
+            if (outStatus) *outStatus = 2;
+            return 0;
+        }
+        if (outStatus) *outStatus = rst;
+        return 0;
+    }
+    if (outStatus) *outStatus = st1;
+    return 0;
 }
 
 int readWirelessRateStored(int *rate)
 {
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
     if (!rate || !connectedPid() || !dev->isWireless) return 0;
-    return readPollingV2(1, rate);
-}
-
-static int pollingV2FallbackAllowed(void)
-{
-    int st = lastCommandStatus();
-    /* 5 = NOT_SUPPORTED, 3 = FAILURE (some legacy firmware), 2 = echoed/zeroed payload with invalid bitmask.
-       Transient 1 (BUSY), 4 (TIMEOUT), and -1 (I/O) never fall back to legacy 00:85. */
-    return st == 5 || st == 3 || st == 2;
+    return readPollingStoredV2(rate, NULL, NULL);
 }
 
 int probePollingCapabilities(int *hasV2, int *hasV2Stored)
 {
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    int rate = 0;
+    int rate = 0, st = -1;
     if (hasV2) *hasV2 = 0;
     if (hasV2Stored) *hasV2Stored = 0;
     if (!connectedPid()) return 0;
-    if (readPollingV2(0, &rate)) {
+    if (readPollingV2Ex(0, &rate, NULL, &st)) {
         if (hasV2) *hasV2 = 1;
-        if (dev->isWireless && readPollingV2(1, &rate)) {
-            if (hasV2Stored) *hasV2Stored = 1;
+        if (dev->isWireless) {
+            int st1 = -1;
+            if (readPollingStoredV2(&rate, NULL, &st1)) {
+                if (hasV2Stored) *hasV2Stored = 1;
+            } else if (!isFallbackStatus(st1)) {
+                return 0;
+            }
         }
         return 1;
     }
-    if (pollingV2FallbackAllowed()) {
+    if (isFallbackStatus(st)) {
         Byte a[1] = {0}, out[80];
-        if (command(0, 0x85, a, 1, out)) {
+        if (commandStatus(0, 0x85, a, 1, out, NULL)) {
             int code = out[0];
             if (code == 1 || code == 2 || code == 4 || code == 8) return 1;
         }
@@ -374,68 +510,145 @@ int probePollingCapabilities(int *hasV2, int *hasV2Stored)
     return 0;
 }
 
-static int polling(int write, int value, int *result)
+static int readPollingLegacy(int *result)
 {
-    static const int hz[] = {8000, 4000, 2000, 1000, 500, 250, 125};
-    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    Byte args[2] = {0}, out[80];
-    int i, code, stored = 0, useV2 = 0, useStored = 0;
-    if (!connectedPid() || !result) return 0;
-    if (readPollingV2(0, &code)) {
-        useV2 = 1;
-        if (dev->isWireless) {
-            if (readPollingV2(1, &stored)) useStored = 1;
-            else if (write) {
-                int st = lastCommandStatus();
-                if (st != 5 && st != 3) return 0;
-            }
-        }
-    } else if (!pollingV2FallbackAllowed()) {
-        return 0;
-    }
-    if (write) {
-        if (value > dev->maxPollingHz) return 0;
-        if (useV2) {
-            for (i = 0; i < 7 && hz[i] != value; ++i) {}
-            if (i == 7) return 0;
-            args[0] = 0; args[1] = (Byte)(1 << i);
-            if (!command(0, 0x40, args, 2, out)) return 0;
-            if (useStored) {
-                args[0] = 1;
-                if (!command(0, 0x40, args, 2, out)) return 0;
-            }
-        } else {
-            if (value != 125 && value != 250 && value != 500 && value != 1000) return 0;
-            args[0] = (Byte)(1000 / value);
-            if (!command(0, 5, args, 1, out)) return 0;
-        }
-    }
-    if (useV2) {
-        if (!readPollingV2(0, result)) return 0;
-        if (write) {
-            if (*result != value) return 0;
-            if (useStored && (!readPollingV2(1, &stored) || stored != value)) return 0;
-        }
-        return 1;
-    }
-    args[0] = 0;
-    if (!command(0, 0x85, args, 1, out)) return 0;
+    Byte a[1] = {0}, out[80];
+    int code;
+    if (!result || !commandStatus(0, 0x85, a, 1, out, NULL)) return 0;
     code = out[0];
     if (code != 1 && code != 2 && code != 4 && code != 8) return 0;
     *result = 1000 / code;
-    return !write || *result == value;
+    return 1;
+}
+
+static int pollingRead(int *result)
+{
+    int st = -1;
+    if (!connectedPid() || !result) return 0;
+    if (readPollingV2Ex(0, result, NULL, &st)) return 1;
+    if (!isFallbackStatus(st)) return 0;
+    return readPollingLegacy(result);
+}
+
+static int pollingWrite(int value, int *result)
+{
+    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
+    Byte args[2] = {0}, out[80];
+    int oldRate = 0, oldStored = 0, matchedLen = 2, st0 = -1, st1 = -1;
+    int useV2 = 0, useStored = 0, useRxStored = 0;
+    if (!connectedPid() || !result || value > dev->maxPollingHz) return 0;
+    if (readPollingV2Ex(0, &oldRate, &matchedLen, &st0)) {
+        useV2 = 1;
+        if (dev->isWireless) {
+            int rxFlag = 0;
+            if (readPollingStoredV2(&oldStored, &rxFlag, &st1)) {
+                if (rxFlag) useRxStored = 1;
+                else useStored = 1;
+            } else if (!isFallbackStatus(st1)) {
+                return 0;
+            }
+        }
+    } else if (!isFallbackStatus(st0) || dev->hasHyperPolling) {
+        return 0;
+    }
+
+    if (useV2) {
+        int newCode = encodePollingV2Code(value);
+        int oldCode = encodePollingV2Code(oldRate);
+        int attempt, stored = 0, chk = 0;
+        if (!newCode) return 0;
+        if (oldRate == value && ((!useStored && !useRxStored) || oldStored == value)) {
+            *result = value;
+            return 1;
+        }
+        args[0] = 0; args[1] = (Byte)newCode;
+        if (!commandStatus(0, 0x40, args, 2, out, NULL)) return 0;
+        if (useStored) {
+            args[0] = 1; args[1] = (Byte)newCode;
+            if (!commandStatus(0, 0x40, args, 2, out, NULL)) {
+                if (oldCode && oldCode != newCode) {
+                    args[0] = 0; args[1] = (Byte)oldCode;
+                    (void)commandStatus(0, 0x40, args, 2, out, NULL);
+                    (void)readPollingV2Fixed(0, matchedLen, &chk, NULL);
+                }
+                return 0;
+            }
+        } else if (useRxStored) {
+            args[0] = 1; args[1] = (Byte)newCode;
+            if (!receiverCommandStatus(0, 0x40, args, 2, out, NULL)) {
+                if (oldCode && oldCode != newCode) {
+                    args[0] = 0; args[1] = (Byte)oldCode;
+                    (void)commandStatus(0, 0x40, args, 2, out, NULL);
+                    (void)readPollingV2Fixed(0, matchedLen, &chk, NULL);
+                }
+                return 0;
+            }
+        }
+        for (attempt = 0; attempt < 4; ++attempt) {
+            if (readPollingV2Fixed(0, matchedLen, result, NULL) && *result == value) {
+                if (useStored) {
+                    if (readPollingV2Fixed(1, 2, &stored, NULL) && stored == value) return 1;
+                } else if (useRxStored) {
+                    Byte rq[2] = {1, 0};
+                    if (receiverCommandStatus(0, 0xc0, rq, 2, out, NULL) &&
+                        out[0] == 1 && decodePollingV2Code(out[1]) == value) return 1;
+                } else {
+                    return 1;
+                }
+            }
+        }
+        /* Best-effort rollback if convergence failed after writing selector 0/1. */
+        if (oldCode && oldCode != newCode) {
+            args[0] = 0; args[1] = (Byte)oldCode;
+            (void)commandStatus(0, 0x40, args, 2, out, NULL);
+            if (useStored) {
+                args[0] = 1; args[1] = (Byte)oldCode;
+                (void)commandStatus(0, 0x40, args, 2, out, NULL);
+            } else if (useRxStored) {
+                args[0] = 1; args[1] = (Byte)oldCode;
+                (void)receiverCommandStatus(0, 0x40, args, 2, out, NULL);
+            }
+            (void)readPollingV2Fixed(0, matchedLen, &chk, NULL);
+        }
+        return 0;
+    }
+
+    if (value != 125 && value != 250 && value != 500 && value != 1000) return 0;
+    if (!readPollingLegacy(&oldRate)) return 0;
+    if (oldRate == value) { *result = value; return 1; }
+    args[0] = (Byte)(1000 / value);
+    if (!commandStatus(0, 5, args, 1, out, NULL)) return 0;
+    return readPollingLegacy(result) && *result == value;
 }
 
 static int lodMode(Byte out[80])
 {
     Byte a[4] = {0, 4, 0, 0};
-    return command(11, 0x8b, a, 4, out) && (out[2] == 4 || (out[2] == 1 && out[3] <= 2));
+    return commandStatus(11, 0x8b, a, 4, out, NULL) &&
+           out[0] == 0 && out[1] == 4 &&
+           (out[2] == 4 || (out[2] == 0 && out[3] <= 2) || (out[2] == 1 && out[3] <= 2));
 }
 
-static int lodPair(Byte out[80])
+static int lodPair(Byte out[80], int *outStatus)
 {
     Byte a[11] = {0, 4};
-    return command(11, 0x85, a, 11, out) && out[3] <= 25 && out[4] <= 25;
+    int st = -1;
+    if (!commandStatus(11, 0x85, a, 11, out, &st)) {
+        if (outStatus) *outStatus = st;
+        return 0;
+    }
+    if (out[0] == 0 && out[1] == 4 && out[3] <= 25 && out[4] <= 25) {
+        if (outStatus) *outStatus = 2;
+        return 1;
+    }
+    if (outStatus) *outStatus = 2;
+    return 0;
+}
+
+int probeLodAsymSupported(void)
+{
+    Byte out[80];
+    return lodPair(out, NULL);
 }
 
 static int readLod(int key, int *v)
@@ -443,35 +656,121 @@ static int readLod(int key, int *v)
     Byte out[80];
     if (!lodMode(out)) return 0;
     if (key == 1) {
-        *v = out[2] == 4 ? 3 : out[3];
+        *v = out[2] == 4 ? 3 : (out[2] == 1 ? out[3] : -1);
         return 1;
     }
-    if (!lodPair(out) || out[3] <= out[4]) return 0;
+    if (!lodPair(out, NULL) || out[3] <= out[4]) return 0;
     *v = ((out[3] + 1) << 8) | (out[4] + 1);
     return 1;
+}
+
+typedef struct { int mode, sym, lift, land, pairKnown; } LodSnapshot;
+
+static int lodRollbackFailed = 0;
+
+int lastLodRollbackFailed(void)
+{
+    return lodRollbackFailed;
+}
+
+void clearLodRollbackFailed(void)
+{
+    lodRollbackFailed = 0;
+}
+
+static int readLodSnapshot(LodSnapshot *s, int allowUnsupportedPair)
+{
+    Byte out[80];
+    int st = -1;
+    if (!lodMode(out)) return 0;
+    s->mode = out[2];
+    s->sym = s->mode == 1 ? out[3] : 0;
+    s->lift = s->land = 0;
+    s->pairKnown = lodPair(out, &st);
+    if (!s->pairKnown) {
+        return allowUnsupportedPair && (s->mode == 1 || s->mode == 0) &&
+               isFallbackStatus(st);
+    }
+    s->lift = out[3];
+    s->land = out[4];
+    return 1;
+}
+
+static int sameLodMode(const LodSnapshot *a, const LodSnapshot *b)
+{
+    return a->mode == b->mode && a->sym == b->sym;
+}
+
+static int sameLodPair(const LodSnapshot *a, const LodSnapshot *b)
+{
+    return a->pairKnown == b->pairKnown &&
+        (!a->pairKnown || (a->lift == b->lift && a->land == b->land));
+}
+
+static int restoreLod(const LodSnapshot *before, const LodSnapshot *target,
+                      int attemptedMode, int attemptedPair)
+{
+    LodSnapshot now;
+    Byte out[80], a[4] = {0, 4, 0, 0};
+    int allowMissingPair = !before->pairKnown || before->mode == 1;
+    if (!readLodSnapshot(&now, allowMissingPair)) return 0;
+    if (!sameLodMode(&now, before) &&
+        !(attemptedMode && sameLodMode(&now, target))) return 0;
+    if (before->mode == 4 && !sameLodPair(&now, before) &&
+        !(attemptedPair && sameLodPair(&now, target))) return 0;
+    if (before->pairKnown && !sameLodPair(&now, before) && now.mode == 4 && before->lift > before->land) {
+        a[2] = (Byte)before->lift; a[3] = (Byte)before->land;
+        (void)commandStatus(11, 5, a, 4, out, NULL);
+        if (!readLodSnapshot(&now, 0) || !sameLodMode(&now, target)) return 0;
+        if (!sameLodPair(&now, before) && !sameLodPair(&now, target)) return 0;
+    }
+    if (!sameLodMode(&now, before)) {
+        a[2] = (Byte)before->mode; a[3] = (Byte)before->sym;
+        (void)commandStatus(11, 11, a, 4, out, NULL);
+    }
+    if (!readLodSnapshot(&now, allowMissingPair) || !sameLodMode(&now, before)) return 0;
+    if (before->mode == 1) return 1;
+    return sameLodPair(&now, before);
 }
 
 static int setLod(int key, int v)
 {
     Byte a[4] = {0, 4, 1, 0}, out[80];
-    int lift = v >> 8, land = v & 255, actual;
+    LodSnapshot before, target, now;
+    int lift = v >> 8, land = v & 255, st = -1;
+    int attemptedCalib = 0, attemptedMode = 0, attemptedPair = 0;
+    lodRollbackFailed = 0;
     if (key == 1 && (v < 0 || v > 2)) return 0;
     if (key == 10 && (lift < 2 || lift > 26 || land < 1 || land >= lift)) return 0;
-    if (!lodMode(out)) return 0;
-    if (key == 1 && out[2] == 1 && out[3] == v) return 1;
-    if (key == 10 && out[2] == 4) {
-        if (!lodPair(out)) return 0;
-        if (out[3] == lift - 1 && out[4] == land - 1) return 1;
+    if (!readLodSnapshot(&before, key == 1)) return 0;
+    target = before;
+    target.mode = key == 1 ? 1 : 4;
+    target.sym = key == 1 ? v : 0;
+    if (key == 10) { target.lift = lift - 1; target.land = land - 1; }
+    if (sameLodMode(&before, &target) && sameLodPair(&before, &target)) return 1;
+    if (commandStatus(11, 3, a, 3, out, &st)) {
+        attemptedCalib = 1;
+    } else if (!(before.mode == 1 && key == 1 && st == 5)) {
+        if (st != 5 && st != 3) attemptedCalib = 1;
+        goto recover;
     }
-    if (!command(11, 3, a, 3, out)) return 0;
-    a[2] = (Byte)(key == 1 ? 1 : 4); a[3] = (Byte)(key == 1 ? v : 0);
-    if (!command(11, 11, a, 4, out)) return 0;
+    a[2] = (Byte)target.mode; a[3] = (Byte)target.sym;
+    attemptedMode = 1;
+    if (!commandStatus(11, 11, a, 4, out, NULL)) goto recover;
     if (key == 10) {
-        a[2] = (Byte)(lift - 1); a[3] = (Byte)(land - 1);
-        if (!command(11, 5, a, 4, out)) return 0;
+        a[2] = (Byte)target.lift; a[3] = (Byte)target.land;
+        attemptedPair = 1;
+        if (!commandStatus(11, 5, a, 4, out, NULL)) goto recover;
     }
-    if (key == 10 && (!lodMode(out) || out[2] != 4)) return 0;
-    return readLod(key, &actual) && actual == v;
+    if (readLodSnapshot(&now, !before.pairKnown) && sameLodMode(&now, &target) &&
+        (key == 1 || sameLodPair(&now, &target))) return 1;
+recover:
+    if (before.mode == 0) {
+        if (attemptedCalib || attemptedMode || attemptedPair) lodRollbackFailed = 1;
+        return 0;
+    }
+    if (!restoreLod(&before, &target, attemptedMode, attemptedPair)) lodRollbackFailed = 1;
+    return 0;
 }
 
 /* Native angle and dynamic settings support current-state selector 0
@@ -481,7 +780,7 @@ static int sensorNative(int key, int selector, int *v)
     Byte a[3] = {0}, out[80];
     int cmd = key == 6 ? 0x90 : key == 7 ? 0x94 : 0x91;
     a[0] = (Byte)selector;
-    if (!command(11, cmd, a, key == 7 ? 3 : 2, out) || out[0] != selector) return 0;
+    if (!commandStatus(11, cmd, a, key == 7 ? 3 : 2, out, NULL) || out[0] != selector) return 0;
     if (key == 7) {
         if (out[1] == 0) { *v = 0; return 1; }
         int angle = out[2] < 128 ? out[2] : out[2] - 256;
@@ -497,7 +796,7 @@ static int sensorNative(int key, int selector, int *v)
 int readReceiverSlots(int *bitmap)
 {
     Byte a[1] = {0}, out[80];
-    if (!bitmap || !receiverCommand(0, 0xba, a, 1, out)) return 0;
+    if (!bitmap || !receiverCommandStatus(0, 0xba, a, 1, out, NULL)) return 0;
     *bitmap = out[0];
     return 1;
 }
@@ -505,7 +804,7 @@ int readReceiverSlots(int *bitmap)
 int readReceiverSlotVersions(Byte ver[8])
 {
     Byte a[8] = {0}, out[80];
-    if (!ver || !receiverCommand(0, 0x93, a, 8, out)) return 0;
+    if (!ver || !receiverCommandStatus(0, 0x93, a, 8, out, NULL)) return 0;
     memcpy(ver, out, 8);
     return 1;
 }
@@ -513,7 +812,7 @@ int readReceiverSlotVersions(Byte ver[8])
 static int readReceiverLed(int *v)
 {
     Byte a[1] = {0}, out[80];
-    if (!receiverCommand(7, 0x90, a, 1, out) || out[0] > 3) return 0;
+    if (!receiverCommandStatus(7, 0x90, a, 1, out, NULL) || out[0] > 3) return 0;
     *v = out[0];
     return 1;
 }
@@ -525,7 +824,7 @@ static int writeReceiverLed(int v)
     if (v < 0 || v > 3 || !readReceiverLed(&cur)) return 0;
     if (cur == v) return 1;
     a[0] = (Byte)v;
-    if (!receiverCommand(7, 0x10, a, 1, out)) return 0;
+    if (!receiverCommandStatus(7, 0x10, a, 1, out, NULL)) return 0;
     return readReceiverLed(&cur) && cur == v;
 }
 
@@ -541,7 +840,7 @@ int readSetting(int key, int *v)
         *v = key == 13 ? ((val >> 7) & 1) : (val == 0 ? 0 : val == 13 ? 1 : -1);
         return 1;
     }
-    if (key == 0) return polling(0, 0, v);
+    if (key == 0) return pollingRead(v);
     if (key == 1 || key == 10) return readLod(key, v);
     if (presetForKey(key)) {
         const Preset *p = presetForKey(key);
@@ -551,8 +850,18 @@ int readSetting(int key, int *v)
     }
     if (key == 6 || key == 7 || key == 11) return sensorNative(key, 0, v);
     if (key != 8 && key != 9) return 0;
-    if (!command(7, key == 8 ? 0x83 : 0x81, a, key == 8 ? 2 : 1, out)) return 0;
-    *v = key == 8 ? be16(out) : (out[0] * 100 + 127) / 255;
+    {
+        const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
+        if (!dev || (!dev->isWireless && !dev->hasBattery)) return 0;
+    }
+    if (!commandStatus(7, key == 8 ? 0x83 : 0x81, a, key == 8 ? 2 : 1, out, NULL)) return 0;
+    if (key == 8) {
+        *v = be16(out);
+    } else {
+        int pct = (out[0] * 100 + 127) / 255;
+        if (pct < BATTERY_LOW_MIN || pct > BATTERY_LOW_MAX) return 0;
+        *v = pct;
+    }
     return 1;
 }
 
@@ -572,6 +881,13 @@ int writeSetting(int key, int v)
     }
     if (key == 1 || key == 10) return setLod(key, v);
     if (presetForKey(key)) return applyPreset(presetForKey(key), v);
+    if (key == 0) return pollingWrite(v, &actual);
+    if (key == 8 || key == 9) {
+        const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
+        if (!dev || (!dev->isWireless && !dev->hasBattery)) return 0;
+        if (key == 8 && (v < 0 || v > SLEEP_MAX_SECONDS)) return 0;
+        if (key == 9 && (v < BATTERY_LOW_MIN || v > BATTERY_LOW_MAX)) return 0;
+    }
     if (!readSetting(key, &old)) return 0;
     if (key == 6 || key == 7 || key == 11) {
         if ((key == 6 && (v < 0 || v > 1)) || (key == 7 && (v < -44 || v > 44)) ||
@@ -579,22 +895,9 @@ int writeSetting(int key, int v)
         if (!sensorNative(key, 1, &stored)) return 0;
         if (old == v && stored == v) return 1;
         a[0] = 1; a[1] = (Byte)(key == 7 ? (v != 0) : v); a[2] = (Byte)v;
-        if (!command(11, key == 6 ? 0x10 : key == 7 ? 0x14 : 0x11, a, key == 7 ? 3 : 2, out)) return 0;
+        if (!commandStatus(11, key == 6 ? 0x10 : key == 7 ? 0x14 : 0x11, a, key == 7 ? 3 : 2, out, NULL)) return 0;
         return sensorNative(key, 1, &stored) && stored == v &&
                sensorNative(key, 0, &actual) && actual == v;
-    }
-    if (key == 0) {
-        const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-        if (readWirelessRateStored(&stored)) {
-            if (old == v && stored == v) return 1;
-            return polling(1, v, &actual);
-        }
-        if (dev->isWireless) {
-            int st = lastCommandStatus();
-            if (st != 5 && st != 3) return polling(1, v, &actual);
-        }
-        if (old == v) return 1;
-        return polling(1, v, &actual);
     }
     if (key == 8 && (v < 0 || v > SLEEP_MAX_SECONDS)) return 0;
     if (key == 9 && (v < 5 || v > 100)) return 0;
@@ -602,7 +905,7 @@ int writeSetting(int key, int v)
     if (key == 8) { a[0] = (Byte)(v >> 8); a[1] = (Byte)v; }
     else if (key == 9) a[0] = (Byte)((v * 255 + 50) / 100);
     else return 0;
-    if (!command(7, key == 8 ? 3 : 1, a, key == 8 ? 2 : 1, out)) return 0;
+    if (!commandStatus(7, key == 8 ? 3 : 1, a, key == 8 ? 2 : 1, out, NULL)) return 0;
     return readSetting(key, &actual) && actual == v;
 }
 
@@ -616,7 +919,7 @@ static int curveThresholdSelector(int selector, int mode, int *v)
     Byte a[3], out[80];
     if (mode < 0 || mode > 3 || !v) return 0;
     a[0] = (Byte)selector; a[1] = (Byte)mode; a[2] = 0;
-    if (!command(11, 0x92, a, 3, out) || out[0] != (Byte)selector ||
+    if (!commandStatus(11, 0x92, a, 3, out, NULL) || out[0] != (Byte)selector ||
         out[1] != (Byte)mode || out[2] > CURVE_MAX_THRESHOLD) return 0;
     *v = out[2];
     return 1;
@@ -635,9 +938,9 @@ int writeCurveThreshold(int mode, int v)
     if (!curveThresholdSelector(0, mode, &cur) || !curveThresholdSelector(1, mode, &stored)) return 0;
     if (cur == v && stored == v) return 1;
     a[0] = 1; a[1] = (Byte)mode; a[2] = (Byte)v;
-    if (!command(11, 0x12, a, 3, out)) return 0;
+    if (!commandStatus(11, 0x12, a, 3, out, NULL)) return 0;
     a[0] = 0; a[1] = (Byte)mode; a[2] = (Byte)v;
-    if (!command(11, 0x12, a, 3, out)) return 0;
+    if (!commandStatus(11, 0x12, a, 3, out, NULL)) return 0;
     return curveThresholdSelector(1, mode, &stored) && stored == v &&
            curveThresholdSelector(0, mode, &cur) && cur == v;
 }
@@ -652,7 +955,7 @@ int readCustomCurve(float pts[CURVE_POINTS])
         if (chunk > 16) chunk = 16;
         memset(a, 0, sizeof a);
         a[0] = 0; a[1] = 3; a[2] = CURVE_POINTS; a[3] = (Byte)start; a[4] = (Byte)chunk;
-        if (!command(11, 0x93, a, 5 + chunk * 4, out)) return 0;
+        if (!commandStatus(11, 0x93, a, 5 + chunk * 4, out, NULL)) return 0;
         if (out[1] != 3 || out[3] != (Byte)start || out[4] != (Byte)chunk) return 0;
         for (i = 0; i < chunk; i++) {
             float fv;
@@ -670,7 +973,7 @@ static int restoreCurveMode(int prevMode)
     int actual = -1;
     if (prevMode == 3) return 1;
     a[0] = 0; a[1] = (Byte)prevMode;
-    if (!command(11, 0x11, a, 2, out)) return 0;
+    if (!commandStatus(11, 0x11, a, 2, out, NULL)) return 0;
     return sensorNative(11, 0, &actual) && actual == prevMode;
 }
 
@@ -685,13 +988,13 @@ int writeCustomCurve(const float pts[CURVE_POINTS])
     }
     if (!sensorNative(11, 0, &prevMode) || prevMode < 0 || prevMode > 3) return 0;
     a[0] = 0; a[1] = 3;
-    if (!command(11, 0x11, a, 2, out)) goto cleanup;
+    if (!commandStatus(11, 0x11, a, 2, out, NULL)) goto cleanup;
     for (start = 0; start < CURVE_POINTS; start += 16) {
         chunk = CURVE_POINTS - start;
         if (chunk > 16) chunk = 16;
         a[0] = 1; a[1] = 3; a[2] = CURVE_POINTS; a[3] = (Byte)start; a[4] = (Byte)chunk;
         for (i = 0; i < chunk; i++) memcpy(a + 5 + i * 4, &pts[start + i], 4);
-        if (!command(11, 0x13, a, 5 + chunk * 4, out)) goto cleanup;
+        if (!commandStatus(11, 0x13, a, 5 + chunk * 4, out, NULL)) goto cleanup;
     }
     if (!readCustomCurve(verify) || memcmp(verify, pts, CURVE_POINTS * sizeof(float)) != 0) goto cleanup;
     ok = 1;
