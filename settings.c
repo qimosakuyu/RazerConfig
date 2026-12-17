@@ -1034,7 +1034,7 @@ int readFrameSync(FrameSyncInfo *info)
 {
     Byte a[25], out[80];
     int st = 0;
-    if (!info) return 0;
+    if (!info || !deviceAllowsSpi()) return 0;
     memset(info, 0, sizeof *info);
     memset(a, 0, sizeof a);
     a[0] = 0x11;
@@ -1063,26 +1063,35 @@ int readFrameSync(FrameSyncInfo *info)
 int writeFrameSyncConfig(int mode, int targetMargin, int pSpan, int resetFault)
 {
     Byte a[6], out[80];
-    Byte reqFlags = 0;
-    if (!findKnownRazerDevice(connectedPid())) return 0;
+    Byte reqFlags = 0, wantMask = 0;
+    if (!deviceAllowsSpi()) return 0;
     if (mode < 0 || mode > 2) return 0;
     if (targetMargin < 6 || targetMargin > 60) return 0;
     if (pSpan < 1 || pSpan > 20) return 0;
-    if (mode == 1) reqFlags = (Byte)(FS_FLAG_ENABLE | (resetFault ? 0x04U : 0U));
-    else if (mode == 2) reqFlags = (Byte)(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | (resetFault ? 0x04U : 0U));
-    else reqFlags = resetFault ? 0x04U : 0x00U;
+    if (mode == 1) {
+        reqFlags = (Byte)(FS_FLAG_ENABLE | 0x08U | (resetFault ? 0x04U : 0U));
+        wantMask = FS_FLAG_ENABLE;
+    } else if (mode == 2) {
+        reqFlags = (Byte)(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | 0x08U | (resetFault ? 0x04U : 0U));
+        wantMask = (Byte)(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K);
+    } else {
+        reqFlags = resetFault ? 0x04U : 0x00U;
+        wantMask = 0;
+    }
     a[0] = 0x10;
     a[1] = reqFlags;
     a[2] = (Byte)targetMargin;
     a[3] = 0;
     a[4] = 0;
     a[5] = (Byte)pSpan;
-    return commandStatus(11, 0x86, a, 6, out, NULL) && out[0] == 0xAA;
+    if (!commandStatus(11, 0x86, a, 6, out, NULL)) return 0;
+    return out[0] == 0xAA && out[2] == (Byte)targetMargin &&
+           (out[1] & (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K)) == wantMask;
 }
 
 int resetFrameSyncTelemetry(void)
 {
     Byte a[4] = {0x12, 0, 0, 0}, out[80];
-    if (!findKnownRazerDevice(connectedPid())) return 0;
+    if (!deviceAllowsSpi()) return 0;
     return commandStatus(11, 0x86, a, 4, out, NULL) && out[0] == 0xAA;
 }

@@ -2,11 +2,11 @@
 
 **下载与功能说明：** [v1.0.3 最新发布](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3) · [传感器与高级功能指南](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.3#传感器与高级功能指南)。先用原厂固件检查基础功能；高级传感器项与硬件帧同步页由设备回报能力门控。 独立实验固件：[毒蝰 V3 Pro 硬件帧同步 v1.17.00-r3b](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3b) · [毒蝰 V3 Pro v1.16.00-r4](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.16.00-r4) · [炼狱蝰蛇 V3 有线](https://github.com/qimosakuyu/DeathAdderV3WiredFirmwareTools/releases/tag/v1.03.00-r4)。
 
-> **未实机测试免责声明 / Untested on Real Hardware Disclaimer**
+> **独立非官方工具 · 风险自担提示 / Unofficial Independent Tool · Use at Your Own Risk**
 >
-> 当前源码已针对 DeathAdder V3 Pro（`0x00B6`/`0x00C2` 有线、`0x00B7`/`0x00C3` 原装 1K 无线、`0x00B3` HyperPolling 8K 接收器）及常见雷蛇鼠标完成协议层与 UI 联动加固，并启用 `-Wall -Wextra -Werror` 严格编译门禁；**在正式使用前请在本机运行 `.\build.ps1` 重新编译生成 `RazerConfig.exe` 并完成实机核验**。未知 `VID 0x1532` PID 默认严格**只读且界面编辑项与“应用”按钮自动标灰**，仅支持查看与导出，禁止下发写入命令。请在使用前先备份原配置，修改板载配置或搭配自定义 livehook 固件刷写均需自担风险。
+> `RazerConfig` 为独立社区开源原生 Win32 HID 配置工具，**与 Razer Inc.（雷蛇）及任何硬件厂商无任何隶属、授权或背书关系**；名称中的“Razer”仅用于客观说明兼容的第三方硬件（`VID 0x1532`）。当前版本已加固协议与未知 PID 只读标灰保护，并启用 `-Wall -Wextra -Werror` 编译门禁，但**部分机型及功能尚未完成全量实机核验**——正式使用前请在本机运行 `.\build.ps1` 重新编译、备份原配置并完成实机核验。修改板载配置、传感器寄存器或搭配第三方 `0B:86` livehook/帧同步固件均存在配置异常、硬件/续航异常或违反赛事/反作弊规则的风险。**本软件按“现状”（AS IS）提供，不附带任何担保；使用前请阅读文末[《法律与免责声明》](#法律与免责声明--legal--liability-disclaimer)，一切风险由使用者自担。**
 >
-> This release hardens protocol compatibility and UI gating for DeathAdder V3 Pro (`0x00B6`/`0x00C2` wired, `0x00B7`/`0x00C3` stock 1K wireless, `0x00B3` HyperPolling 8K dongle) and common Razer mice under `-Wall -Wextra -Werror`. **Run `.\build.ps1` locally to rebuild `RazerConfig.exe` and verify on physical hardware before daily use.** Unknown `VID 0x1532` PIDs default to strict **Read-Only mode with edit controls and Apply visibly greyed out**. Back up existing settings before applying changes; use at your own risk.
+> `RazerConfig` is an independent, unofficial open-source Win32 HID utility **not affiliated with, authorized, sponsored, or endorsed by Razer Inc. or any hardware vendor**; "Razer" is used solely in a nominative sense to identify compatible `VID 0x1532` hardware. While protocol gating, `-Wall -Wextra -Werror` builds, and Read-Only mode for unknown PIDs are enforced, **not all models and firmware revisions have been validated on physical hardware**. Run `.\build.ps1` locally, back up existing settings, and verify on your own hardware before daily use. Modifying onboard settings, sensor registers, or pairing with third-party `0B:86` livehook/Frame Sync firmware carries risk of misconfiguration, hardware/battery anomalies, or anti-cheat/tournament non-compliance. **PROVIDED "AS IS" WITHOUT WARRANTY; READ THE FULL [LEGAL & LIABILITY DISCLAIMER](#法律与免责声明--legal--liability-disclaimer) BEFORE USE. YOU ASSUME ALL RISK.**
 
 ![RazerConfig Preview](assets/preview.png)
 
@@ -38,9 +38,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 可用 `RazerConfig.exe --preview --zh` 或 `--preview --en` 进行离线预览（不访问任何 HID 设备）。
 
-## 免责声明 / Disclaimer
-
-本项目为独立社区开源工具，与 Razer、PixArt 及 Endgame Gear 无任何隶属或背书关系。修改板载或实时寄存器请自担风险。
+完整法律边界、商标声明与风险自担条款详见文末[《法律与免责声明》](#法律与免责声明--legal--liability-disclaimer)。
 
 ## 高级传感器逐档说明
 
@@ -120,3 +118,44 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - **重度**：适合主要在意线条稳定的对比；更可能牺牲手感的直接性，留意急停和微调。
 
 **两套 r4 固件的额外边界：** Livehook 让兼容软件能实时调整已识别的项目，免去每改一项就刷一次；这不等于原厂固件开放了所有写入。毒蝰 r4 的模式表压缩与设置重放也不是硬件帧同步：切档、唤醒、完全断电及回滚的实际表现仍需逐项验收。刷写中途报错时不要反复试刷；先保留当前错误文字、包版本与文件摘要，再区分设备状态和打包问题。
+
+## 法律与免责声明 / Legal & Liability Disclaimer
+
+### 1. 非官方声明与商标指示性使用 / Non-Affiliation & Nominative Trademark Notice
+本项目（`RazerConfig`）为独立社区开源工具，**与 Razer Inc.（雷蛇）、PixArt Imaging、Endgame Gear 或任何其他硬件/软件厂商均无任何隶属、合作、授权、赞助或背书关系**。项目名称及文档中出现的 `Razer`、`Viper`、`DeathAdder`、`Basilisk`、`Cobra`、`Naga`、`Orochi`、`Pro Click`、`HyperPolling`、`Mouse Dock Pro`、`Focus Pro`、`Synapse`、`PixArt`、`Endgame Gear`、`Windows` 等名称与标识均归其各自权利人所有，仅作指示性/描述性使用，用以说明所支持的 `VID 0x1532` 硬件设备兼容性。
+
+`RazerConfig` is an independent community open-source utility and is **not affiliated with, associated with, authorized, sponsored, or endorsed by Razer Inc., PixArt Imaging, Endgame Gear, or any other vendor**. All trademarks, brand names, and product names—including "Razer" in the project name—are the property of their respective owners and are used strictly in a nominative, descriptive manner to indicate hardware compatibility with `VID 0x1532` devices.
+
+### 2. 独立洁净室实现与零厂商专有资产 / Clean-Room Interoperability & Zero Proprietary Assets
+本仓库为完全独立编写的开源 Win32 HID 工具，**不包含、不链接、亦不分发**任何 Razer Synapse 专有程序、官方驱动、动态库、美术资源或设备固件。本项目旨在提供面向用户自有硬件的轻量离线互操作与配置管理能力。若使用者选择将本工具配合第三方实验固件（如 `0B:86` livehook 或硬件帧同步固件）使用，须另行遵守对应项目的许可与免责条款。
+
+This repository is an independently written, clean-room open-source Win32 HID utility. It **does not contain, link against, or distribute** any proprietary Razer Synapse binaries, official drivers, libraries, assets, or device firmware. Its sole purpose is lightweight, offline interoperability and configuration for hardware lawfully owned by the user. Use with any third-party experimental firmware (such as `0B:86` livehook or Frame Sync firmware) is optional and subject to that project's own disclaimers.
+
+### 3. 风险自担（硬件、配置、固件联动与数据） / Full Assumption of Risk
+通过 USB/HID 协议读取或写入外设板载参数及实时寄存器存在固有风险。使用者下载、编译或运行本工具即视为知晓并**自行承担全部风险**，包括但不限于：
+- 因固件版本差异或未验证机型导致的 HID 通信异常、板载配置/DPI/按键映射损坏或无法恢复；
+- 传感器追踪异常、异常耗电、电池衰减、休眠唤醒故障、接收器灯效异常或硬件故障；
+- 与第三方自定义固件联动使用所引发的设备损坏、变砖或官方保修/RMA 失效；
+- 配置文件（`.rzp` / `.v3p`）丢失或操作系统 USB/外设稳定性问题。
+
+Communicating with peripherals over low-level USB/HID protocols carries inherent risk. By compiling or running `RazerConfig`, **you expressly assume all risks**, including without limitation: corrupted onboard profiles, DPI tables, or button mappings; unexpected HID behavior across firmware revisions; tracking, sleep/wake, LED, power-draw, or battery anomalies; hardware malfunction or voided manufacturer warranty/RMA (especially when paired with third-party firmware); and data or configuration loss.
+
+### 4. 电竞赛事与反作弊合规责任 / Esports, Anti-Cheat & Tournament Compliance
+本工具提供的动态灵敏度曲线、传感器角度旋转、按键重映射、底层传感器寄存器调节及硬件帧同步控制等功能，可能受到特定游戏服务条款、反作弊系统或电竞赛事硬件/软件规则的限制。使用者须在参与联机或竞技赛事前自行核实合规性，并独立承担由此产生的一切账号处罚或取消参赛资格的风险。
+
+Features such as dynamic sensitivity curves, sensor angle rotation, button remapping, live sensor register controls, and Frame Sync tuning may be restricted by game Terms of Service, anti-cheat software, or tournament rules. Users are solely responsible for verifying compliance prior to competitive play and assume all risks of account sanctions or disqualification.
+
+### 5. 无担保与责任限制（MIT 许可） / No Warranty & Limitation of Liability (MIT License)
+本项目依据仓库根目录下的 [MIT License](LICENSE) 开源发布。在适用法律允许的最大范围内：
+- **按“现状”提供**：本软件及文档按“现状”（AS IS）提供，不附带任何明示或默示担保（含适销性、特定用途适用性、兼容性、准确性或不侵权担保）。
+- **无赔偿责任**：在任何情况下，作者或贡献者均不对因使用或无法使用本软件所导致的任何直接、间接、附带、特殊、惩罚性或后果性损害承担责任（包括硬件损坏、保修失效、数据丢失或账号/赛事损失），无论基于合同、侵权（含过失）、严格责任或其他法理。
+- **无维护与支持义务**：作者与贡献者不承担任何技术支持、故障修复、设备赔偿或适配未来官方固件/操作系统的义务。
+
+This project is licensed under the [MIT License](LICENSE). TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW:
+
+> **THE SOFTWARE AND DOCUMENTATION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, COMPATIBILITY, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS, MAINTAINERS, OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY—WHETHER IN AN ACTION OF CONTRACT, TORT (INCLUDING NEGLIGENCE), STRICT LIABILITY, OR OTHERWISE—ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE, INCLUDING HARDWARE MALFUNCTION, ONBOARD MEMORY CORRUPTION, WARRANTY LOSS, BATTERY DAMAGE, DATA LOSS, OR ACCOUNT/TOURNAMENT PENALTIES. THE AUTHORS ASSUME NO OBLIGATION TO PROVIDE SUPPORT, UPDATES, OR MAINTENANCE.**
+
+### 6. 权利人联系与中立处理 / Rights-Holder Notice & Neutral Takedown
+本项目尊重所有第三方的合法知识产权与商标权益。如任何权利人认为本仓库名称、文档或代码涉及侵权，请通过 GitHub Issue 或维护者公开联系方式提供具体说明与权属依据，维护者将本着善意与中立原则及时审查并采取修改或移除措施。
+
+This project respects third-party intellectual property and trademark rights. If any rights holder believes any name, code, or documentation in this repository infringes their rights, please contact the maintainer via GitHub Issues or public profile contact details with specific identification and supporting basis for prompt, good-faith review and remediation or removal.
