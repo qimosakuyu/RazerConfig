@@ -3,6 +3,8 @@
 
 /* 07:03 and 07:83 exchange a big-endian unsigned 16-bit seconds field. */
 #define SLEEP_MAX_SECONDS 65535
+#define BATTERY_LOW_MIN 5
+#define BATTERY_LOW_MAX 100
 #define FPS_PRESET_COUNT 8
 #define MAX_MAP_BUTTONS 16
 
@@ -18,6 +20,7 @@ int readActiveStage(int *stage);
 int writeActiveStage(int stage);
 int readWirelessRateStored(int *rate);
 int probePollingCapabilities(int *hasV2, int *hasV2Stored);
+int probeLodAsymSupported(void);
 int readCharging(int *charging);
 int readReceiverConn(int *bitmap);
 int readReceiverSlots(int *bitmap);
@@ -31,6 +34,8 @@ int readSetting(int key, int *value);
 int writeSetting(int key, int value);
 int lastPresetRollbackFailed(void);
 void clearPresetRollbackFailed(void);
+int lastLodRollbackFailed(void);
+void clearLodRollbackFailed(void);
 int readCurveThreshold(int mode, int *value);
 int writeCurveThreshold(int mode, int value);
 int readCustomCurve(float pts[CURVE_POINTS]);

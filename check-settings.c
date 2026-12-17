@@ -11,69 +11,100 @@ static B customCurveBuf[1000], customCurveActive[1000];
 static int customCurveSeq, customCurveCount = 250;
 static int badReg = -1, badRead = 0, dropSpiWriteAck = 0, writes = 0, badCmd = -1, mismatchMode = 0, badId = 0, pid = 0xc1;
 static B mapped[7]; static int mappedId = -1, mappedLayer = -1, shared = 88;
-static int profiles[2][3], angleOn[2], pct = 13, seconds = 300, rates[2] = {8, 8}, failPersistRate = 0;
+static int profiles[2][3], angleOn[2], pct = 13, seconds = 300, rates[2] = {8, 8}, rxStoredRate = 8, failPersistRate = 0;
 static int failRestoreCurve = 0, mismatchRestoreCurve = 0, dropEnterCustomAck = 0;
 static int rxLed = 1, rxConn = 1, rxSlots = 3, charging = 1, sent = 0;
 static B rxSlotVer[8] = {1, 15, 9, 0, 1, 14, 0, 0};
 
 /* Multi-device mock flags */
 static int mockStatus = -1;
-static int mockPollingV2 = 1;       /* 1 = supports 00:C0/00:40, 0 = returns status 5 (NOT_SUPPORTED), 3 = returns status 3 (FAILURE), 2 = returns status 2 with zeroed payload */
-static int mockPollingV2Timeout = 0;/* 1 = 00:C0 fails with status 4 (timeout, must NOT fall back) */
-static int mockFailStoredRateRead = 0;/* 1 = 00:C0 selector 1 fails with status 4 (transient timeout) */
-static int mockDpiStages = 1;       /* 1 = supports 04:86/04:06, 0 = returns status 5 -> 04:85/04:05, 3 = status 3, 2 = status 2 zeroed */
+static int mockPollingV2 = 1;       /* 1 = supports 00:C0/00:40, 0 = status 5, 3 = status 3, 2 = status 2 zeroed */
+static int mockPollingV2Timeout = 0;/* 1 = 00:C0 fails with status 4; 2 = fails with status -1 (real I/O error) */
+static int mockFailStoredRateRead = 0;/* 1 = 00:C0 sel=1 fails with status 4; 2 = fails with status -1 */
+static int mockDpiStages = 1;       /* 1 = 80B 04:86, 38 = 38B 04:86, 0 = status 5 -> 04:85, 3 = status 3, 2 = status 2 zeroed, -1 = I/O error */
 static int mockSingleX = 1600, mockSingleY = 1600;
-static int mockZeroStageReserved = 0; /* 1 = non-V3P mouse zeroes stage reserved bytes 5..6 */
+static int mockZeroStageReserved = 0; /* 1 = zero stage reserved bytes; 2 = firmware fills non-zero 0x1234 on newly added stages */
 static int mockMapCount = 8;        /* 1..16 logical buttons */
 static int mockNoHook = 0;          /* 1 = 0B:86 returns status 5 */
 static int mockNoCurve = 0;         /* 1 = 0B:92/93 return status 5 */
+static int mockPollingV2Short = 0;  /* 1 = 00:C0 len=2 fails (-2), len=1 returns rate in out[1]; 2 = 00:C0 fails (-2) always */
+static int mockStoredRateZero = 0;  /* 1 = 00:C0 selector 1 returns status 2 with zeroed payload */
+static int mockRxStoredSupport = 0; /* 1 = 0xFF receiver supports 00:C0/00:40 selector 1 */
+static int mockFailRxStoredWrite = 0;
+static int mockFailRxStoredRead = 0; /* 1 = timeout(4), 2 = io(-1), 3 = busy(1) */
+static int mockLodWroteZeroZero = 0;
+static int mockNoLodAsym = 0;       /* 1 = 0B:85 returns status 5 (symmetric-only LOD) */
+static int mockLodCalibUnsupported = 0; /* 1 = 0B:03 returns status 5 */
+static int mockLodBadHeader = 0;    /* 1 = 0B:8B/0B:85 returns wrong header out[1]=0 */
 
 #define CHECK(x) do { ++sent; if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(2); } } while (0)
 
 int connectedPid(void) { return pid; }
 int lastCommandStatus(void) { return mockStatus; }
 
-int receiverCommand(int cls, int cmd, B *a, int n, B out[80]) {
+int receiverCommandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
     const RazerDeviceInfo *dev = lookupRazerDevice(pid);
-    memset(out, 0, 80);
-    if (!dev->hasReceiver || cmd == badCmd || n < 1 || n > 80) { mockStatus = 5; return 0; }
-    mockStatus = 2;
-    if (cls == 7 && cmd == 0x90 && n == 1) { out[0] = (B)rxLed; return 1; }
-    if (cls == 7 && cmd == 0x10 && n == 1) { if (a[0] > 3) return 0; ++writes; rxLed = a[0]; return 1; }
-    if (cls == 0 && cmd == 0xb8 && n == 1) { out[0] = (B)rxConn; return 1; }
-    if (cls == 0 && cmd == 0xba && n == 1) { out[0] = (B)rxSlots; return 1; }
-    if (cls == 0 && cmd == 0x93 && n == 8) { memcpy(out, rxSlotVer, 8); return 1; }
-    mockStatus = 5;
-    return 0;
+    int st = 5, ok = 0;
+    if (out) memset(out, 0, 80);
+    if (!dev->hasReceiver || cmd == badCmd || n < 1 || n > 80) {
+        st = dev->hasReceiver ? 4 : 0;
+        goto done;
+    }
+    if (cls == 7 && cmd == 0x90 && n == 1) { out[0] = (B)rxLed; st = 2; ok = 1; goto done; }
+    if (cls == 7 && cmd == 0x10 && n == 1) { if (a[0] > 3) { st = 5; goto done; } ++writes; rxLed = a[0]; st = 2; ok = 1; goto done; }
+    if (cls == 0 && cmd == 0xb8 && n == 1) { out[0] = (B)rxConn; st = 2; ok = 1; goto done; }
+    if (cls == 0 && cmd == 0xba && n == 1) { out[0] = (B)rxSlots; st = 2; ok = 1; goto done; }
+    if (cls == 0 && cmd == 0x93 && n == 8) { memcpy(out, rxSlotVer, 8); st = 2; ok = 1; goto done; }
+    if (cls == 0 && (cmd == 0xc0 || cmd == 0x40) && n == 2 && a[0] == 1) {
+        if (cmd == 0xc0 && mockFailRxStoredRead) {
+            st = (mockFailRxStoredRead == 2) ? -1 : (mockFailRxStoredRead == 3 ? 1 : 4);
+            goto done;
+        }
+        if (!mockRxStoredSupport) { st = 5; goto done; }
+        if (cmd == 0x40) {
+            ++writes;
+            if (mockFailRxStoredWrite) { st = 4; goto done; }
+            rxStoredRate = a[1];
+        }
+        out[0] = 1; out[1] = (B)rxStoredRate; st = 2; ok = 1; goto done;
+    }
+done:
+    mockStatus = st;
+    if (outStatus) *outStatus = st;
+    return ok;
 }
 
-int command(int cls, int cmd, B *a, int n, B out[80]) {
-    int i, k, p;
+int receiverCommand(int cls, int cmd, B *a, int n, B out[80]) {
+    return receiverCommandStatus(cls, cmd, a, n, out, NULL);
+}
+
+int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
+    int i, k, p, ok = 0, st = 5;
     const RazerDeviceInfo *dev = lookupRazerDevice(pid);
-    memset(out, 0, 80);
-    if (cmd == badCmd) { mockStatus = 4; return 0; }
-    if (n < 1 || n > 80) { mockStatus = 5; return 0; }
+    if (out) memset(out, 0, 80);
+    if (cls == 11 && cmd == 11 && n == 4 && a[2] == 0 && a[3] == 0) mockLodWroteZeroZero = 1;
+    if (cmd == badCmd) { st = 4; goto done; }
+    if (n < 1 || n > 80) { st = 5; goto done; }
     if (cls == 11 && cmd == 0x86 && n == 4) {
-        if (mockNoHook) { mockStatus = 5; return 0; }
-        if (a[1] >= 32 || a[2] >= 128) { mockStatus = 5; return 0; }
+        if (mockNoHook) { st = 5; goto done; }
+        if (a[1] >= 32 || a[2] >= 128) { st = 5; goto done; }
         if (a[0] == 1) {
             ++writes;
             if (a[2] == badReg) {
                 if (dropSpiWriteAck > 0) { --dropSpiWriteAck; reg[a[1]][a[2]] = a[3]; }
-                mockStatus = 4;
-                return 0;
+                st = 4; goto done;
             }
             reg[a[1]][a[2]] = a[3];
         }
-        if (a[0] == 2 && badRead) { mockStatus = 4; return 0; }
-        mockStatus = 2;
+        if (a[0] == 2 && badRead) { st = 4; goto done; }
+        st = 2; ok = 1;
         out[0] = 0xaa; out[1] = a[1]; out[2] = a[2]; out[3] = reg[a[1]][a[2]];
-        return 1;
+        goto done;
     }
     if (cls == 4 && n == 1) {
-        if (!mockDpiStages && (cmd == 0x80 || cmd == 0x00)) { mockStatus = 5; return 0; }
-        if (cmd == 0x80) { mockStatus = 2; out[0] = activeStage; return 1; }
-        if (cmd == 0x00) { if (a[0] < 1 || a[0] > stages[2]) { mockStatus = 5; return 0; } ++writes; activeStage = a[0]; mockStatus = 2; return 1; }
+        if (!mockDpiStages && (cmd == 0x80 || cmd == 0x00)) { st = 5; goto done; }
+        if (cmd == 0x80) { st = 2; ok = 1; out[0] = activeStage; goto done; }
+        if (cmd == 0x00) { if (a[0] < 1 || a[0] > stages[2]) { st = 5; goto done; } ++writes; activeStage = a[0]; st = 2; ok = 1; goto done; }
     }
     if (cls == 4 && n == 7 && (cmd == 0x85 || cmd == 0x05)) {
         if (cmd == 0x05) {
@@ -81,78 +112,100 @@ int command(int cls, int cmd, B *a, int n, B out[80]) {
             mockSingleX = (a[1] << 8) | a[2];
             mockSingleY = (a[3] << 8) | a[4];
         }
-        mockStatus = 2;
+        st = 2; ok = 1;
         out[0] = a[0];
         out[1] = (B)(mockSingleX >> 8); out[2] = (B)mockSingleX;
         out[3] = (B)(mockSingleY >> 8); out[4] = (B)mockSingleY;
-        return 1;
+        goto done;
     }
-    if (cls == 4 && n == 80) {
-        if (mockDpiStages == 0) { mockStatus = 5; return 0; }
-        if (mockDpiStages == 3) { mockStatus = 3; return 0; }
-        if (mockDpiStages == 2 && cmd == 0x86) { mockStatus = 2; return 1; }
-        if (a[0] != 1) { mockStatus = 5; return 0; }
+    if (cls == 4 && (n == 80 || n == 38)) {
+        if (mockDpiStages == -1) { st = -1; goto done; }
+        if (mockDpiStages == 0) { st = 5; goto done; }
+        if (mockDpiStages == 3) { st = 3; goto done; }
+        if (mockDpiStages == 2 && cmd == 0x86) { st = 2; ok = 1; goto done; }
+        if (mockDpiStages == 38 && n != 38) { st = 5; goto done; }
+        if (mockDpiStages == 1 && n != 80) { st = 5; goto done; }
+        if (a[0] != 1) { st = 5; goto done; }
         if (cmd == 6) {
+            int oldCount = stages[2];
             ++writes;
             memcpy(stages, a, 38);
-            if (mockZeroStageReserved) {
+            if (mockZeroStageReserved == 1) {
                 for (i = 0; i < stages[2]; ++i) {
                     stages[8 + 7 * i] = 0;
                     stages[9 + 7 * i] = 0;
                 }
+            } else if (mockZeroStageReserved == 2) {
+                for (i = oldCount; i < stages[2]; ++i) {
+                    stages[8 + 7 * i] = 0x12;
+                    stages[9 + 7 * i] = 0x34;
+                }
             }
-        } else if (cmd != 0x86) { mockStatus = 5; return 0; }
-        mockStatus = 2;
+        } else if (cmd != 0x86) { st = 5; goto done; }
+        st = 2; ok = 1;
         memcpy(out, stages, 38);
-        return 1;
+        goto done;
     }
     if (cls == 2 && n == 80) {
         if (cmd == 0x84) {
-            mockStatus = 2;
+            st = 2; ok = 1;
             out[0] = (B)mockMapCount;
             for (i = 0; i < mockMapCount; i++) out[1 + i] = (B)(2 + i);
-            return 1;
+            goto done;
         }
-        if (cmd == 12) { mockStatus = 2; mappedId = a[1]; mappedLayer = !!a[2]; memcpy(mapped, a + 3, 7); return 1; }
+        if (cmd == 12) { st = 2; ok = 1; mappedId = a[1]; mappedLayer = !!a[2]; memcpy(mapped, a + 3, 7); goto done; }
         if (cmd == 0x8c) {
-            mockStatus = 2;
+            st = 2; ok = 1;
             out[1] = (B)(a[1] + badId); out[2] = (B)shared;
             for (i = 0; i < 7; i++) out[3 + i] = (B)(a[1] + i + 10 * !!a[2]);
             if (a[1] == mappedId && !!a[2] == mappedLayer) memcpy(out + 3, mapped, 7);
-            return 1;
+            goto done;
         }
     }
     if (cls == 11) {
         switch (cmd) {
-        case 3: ++writes; calibration = a[2]; mockStatus = 2; return n == 3;
-        case 11: ++writes; mode = a[2]; sym = a[3]; mockStatus = 2; return n == 4;
-        case 5: ++writes; if (n != 4 || !calibration || mode != 4) { mockStatus = 5; return 0; } lift = a[2]; land = a[3]; if (mismatchMode) mode = 1; mockStatus = 2; return 1;
-        case 0x8b: mockStatus = 2; out[2] = mode; out[3] = sym; return n == 4;
-        case 0x85: mockStatus = 2; out[3] = lift; out[4] = land; return n == 11;
+        case 3:
+            if (n != 3) { st = 5; goto done; }
+            if (mockLodCalibUnsupported) { st = 5; goto done; }
+            ++writes; calibration = a[2]; st = 2; ok = 1; goto done;
+        case 11:
+            if (n != 4) { st = 5; goto done; }
+            ++writes; mode = a[2]; sym = a[3]; st = 2; ok = 1; goto done;
+        case 5:
+            ++writes;
+            if (n != 4 || !calibration || mode != 4) { st = 5; goto done; }
+            lift = a[2]; land = a[3];
+            if (mismatchMode) mode = 1;
+            st = 2; ok = 1; goto done;
+        case 0x8b:
+            if (n != 4) { st = 5; goto done; }
+            st = 2; ok = 1;
+            out[0] = 0; out[1] = mockLodBadHeader ? 0 : 4; out[2] = mode; out[3] = sym;
+            goto done;
+        case 0x85:
+            if (n != 11 || mockNoLodAsym) { st = 5; goto done; }
+            st = 2; ok = 1;
+            out[0] = 0; out[1] = mockLodBadHeader ? 0 : 4; out[3] = lift; out[4] = land;
+            goto done;
         }
         if ((cmd == 0x92 || cmd == 0x12) && n == 3) {
             int p2 = a[0], m = a[1];
-            if (mockNoCurve) { mockStatus = 5; return 0; }
-            if (p2 > 1 || m > 3) { mockStatus = 5; return 0; }
-            if (cmd == 0x92) { mockStatus = 2; out[0] = (B)p2; out[1] = (B)m; out[2] = curveThresh[p2][m]; return 1; }
-            if (a[2] > 250) { mockStatus = 5; return 0; }
-            ++writes; curveThresh[p2][m] = a[2]; mockStatus = 2;
-            return 1;
+            if (mockNoCurve || p2 > 1 || m > 3) { st = 5; goto done; }
+            if (cmd == 0x92) { st = 2; ok = 1; out[0] = (B)p2; out[1] = (B)m; out[2] = curveThresh[p2][m]; goto done; }
+            if (a[2] > 250) { st = 5; goto done; }
+            ++writes; curveThresh[p2][m] = a[2]; st = 2; ok = 1; goto done;
         }
         if (cmd == 0x93 && n >= 5) {
             int total = a[2], start = a[3], cnt = a[4];
-            if (mockNoCurve) { mockStatus = 5; return 0; }
-            if (a[1] != 3 || total > 250 || total > customCurveCount || start + cnt > total || n < 5 + cnt * 4) { mockStatus = 5; return 0; }
-            mockStatus = 2;
+            if (mockNoCurve || a[1] != 3 || total > 250 || total > customCurveCount || start + cnt > total || n < 5 + cnt * 4) { st = 5; goto done; }
+            st = 2; ok = 1;
             out[0] = a[0]; out[1] = a[1]; out[2] = a[2]; out[3] = a[3]; out[4] = a[4];
             memcpy(out + 5, customCurveBuf + start * 4, cnt * 4);
-            return 1;
+            goto done;
         }
         if (cmd == 0x13 && n >= 5) {
             int total = a[2], start = a[3], cnt = a[4];
-            if (mockNoCurve) { mockStatus = 5; return 0; }
-            if (a[1] != 3 || total > 250 || start + cnt > total || n < 5 + cnt * 4) { mockStatus = 5; return 0; }
-            if (start != customCurveSeq) { mockStatus = 5; return 0; }
+            if (mockNoCurve || a[1] != 3 || total > 250 || start + cnt > total || n < 5 + cnt * 4 || start != customCurveSeq) { st = 5; goto done; }
             ++writes;
             customCurveCount = total;
             memcpy(customCurveBuf + start * 4, a + 5, cnt * 4);
@@ -161,61 +214,73 @@ int command(int cls, int cmd, B *a, int n, B out[80]) {
                 memcpy(customCurveActive, customCurveBuf, 1000);
                 customCurveSeq = 0;
             }
-            mockStatus = 2;
-            return 1;
+            st = 2; ok = 1; goto done;
         }
         k = (cmd & 127) == 0x10 ? 0 : (cmd & 127) == 0x11 ? 1 : 2;
-        p = a[0]; if (p > 1) { mockStatus = 5; return 0; }
-        if (cmd >= 128) { mockStatus = 2; out[0] = (B)p; out[1] = (B)(k == 2 ? angleOn[p] : profiles[p][k]); out[2] = (B)profiles[p][k]; return 1; }
+        p = a[0]; if (p > 1) { st = 5; goto done; }
+        if (cmd >= 128) { st = 2; ok = 1; out[0] = (B)p; out[1] = (B)(k == 2 ? angleOn[p] : profiles[p][k]); out[2] = (B)profiles[p][k]; goto done; }
         if (k == 1 && p == 0 && a[1] == 3 && dropEnterCustomAck) {
-            ++writes; profiles[0][1] = 3; customCurveSeq = 0; dropEnterCustomAck = 0; mockStatus = 4; return 0;
+            ++writes; profiles[0][1] = 3; customCurveSeq = 0; dropEnterCustomAck = 0; st = 4; goto done;
         }
         if (k == 1 && p == 0 && a[1] != 3) {
-            if (failRestoreCurve) { mockStatus = 4; return 0; }
-            if (mismatchRestoreCurve) { ++writes; customCurveSeq = 0; mockStatus = 2; return 1; }
+            if (failRestoreCurve) { st = 4; goto done; }
+            if (mismatchRestoreCurve) { ++writes; customCurveSeq = 0; st = 2; ok = 1; goto done; }
         }
         ++writes; profiles[0][k] = profiles[p][k] = (k == 2 ? a[2] : a[1]); angleOn[0] = angleOn[p] = a[1];
         if (k == 1) customCurveSeq = 0;
-        mockStatus = 2;
-        return 1;
+        st = 2; ok = 1; goto done;
     }
     if (cls == 7) {
-        if (!dev->isWireless && (cmd == 0x84 || cmd == 0x83 || cmd == 3 || cmd == 0x81 || cmd == 1)) {
-            mockStatus = 5; return 0;
+        if (!dev->hasBattery && (cmd == 0x84 || cmd == 0x83 || cmd == 3 || cmd == 0x81 || cmd == 1)) {
+            st = 5; goto done;
         }
-        if (cmd == 0x84 && n == 2) { mockStatus = 2; out[1] = (B)charging; return 1; }
+        if (cmd == 0x84 && n == 2) { st = 2; ok = 1; out[1] = (B)charging; goto done; }
         if (cmd == 1) { ++writes; pct = a[0]; }
         if (cmd == 3) { ++writes; seconds = a[0] * 256 + a[1]; }
-        mockStatus = 2;
-        if ((cmd & 127) == 1) { out[0] = (B)pct; return n == 1; }
-        out[0] = (B)(seconds >> 8); out[1] = (B)seconds; return n == 2;
+        st = 2;
+        if ((cmd & 127) == 1) { out[0] = (B)pct; ok = (n == 1); goto done; }
+        out[0] = (B)(seconds >> 8); out[1] = (B)seconds; ok = (n == 2); goto done;
     }
     if (cls == 0) {
         if (cmd == 0xc0 || cmd == 0x40) {
             int sel = a[0] ? 1 : 0;
-            if (mockPollingV2Timeout) { mockStatus = 4; return 0; }
-            if (mockFailStoredRateRead && cmd == 0xc0 && sel == 1) { mockStatus = 4; return 0; }
-            if (mockPollingV2 == 0) { mockStatus = 5; return 0; }
-            if (mockPollingV2 == 3) { mockStatus = 3; return 0; }
-            if (mockPollingV2 == 2 && cmd == 0xc0) { mockStatus = 2; out[0] = (B)sel; out[1] = 0; return 1; }
-            if (!dev->isWireless && sel == 1) { mockStatus = 5; return 0; }
+            if (mockPollingV2Timeout == 1) { st = 4; goto done; }
+            if (mockPollingV2Timeout == 2) { st = -1; goto done; }
+            if (mockFailStoredRateRead && cmd == 0xc0 && sel == 1) { st = (mockFailStoredRateRead == 2) ? -1 : 4; goto done; }
+            if (mockStoredRateZero && cmd == 0xc0 && sel == 1) { st = 2; ok = 1; out[0] = 1; out[1] = 0; goto done; }
+            if (mockPollingV2Short == 2 && cmd == 0xc0) { st = -2; goto done; }
+            if (mockPollingV2Short == 1 && cmd == 0xc0) {
+                if (n == 2) { st = -2; goto done; }
+                if (n == 1 && sel == 0) { st = 2; ok = 1; out[0] = 0; out[1] = (B)rates[0]; goto done; }
+                st = 5; goto done;
+            }
+            if (mockPollingV2 == 0) { st = 5; goto done; }
+            if (mockPollingV2 == 3) { st = 3; goto done; }
+            if (mockPollingV2 == 2 && cmd == 0xc0) { st = 2; ok = 1; out[0] = (B)sel; out[1] = 0; goto done; }
+            if (!dev->isWireless && sel == 1) { st = 5; goto done; }
             if (cmd == 0x40) {
                 ++writes;
-                if (sel == 1 && failPersistRate) { mockStatus = 4; return 0; }
+                if (sel == 1 && failPersistRate) { st = 4; goto done; }
                 rates[sel] = a[1];
             }
-            mockStatus = 2;
+            st = 2; ok = 1;
             out[0] = (B)sel;
             out[1] = (B)rates[sel];
-            return 1;
+            goto done;
         }
         if (cmd == 5) { ++writes; rates[0] = a[0]; }
-        mockStatus = 2;
+        st = 2; ok = 1;
         out[0] = (B)rates[0];
-        return 1;
+        goto done;
     }
-    mockStatus = 5;
-    return 0;
+done:
+    mockStatus = st;
+    if (outStatus) *outStatus = st;
+    return ok;
+}
+
+int command(int cls, int cmd, B *a, int n, B out[80]) {
+    return commandStatus(cls, cmd, a, n, out, NULL);
 }
 
 int main(void) {
@@ -242,7 +307,7 @@ int main(void) {
     CHECK(writeSetting(2, 3) && readSetting(2, &v) && v == 3);
     CHECK(writeSetting(2, 0));
     w = writes; CHECK(writeSetting(2, 0) && writes == w);
-    /* P1-3: Partial multi-field failure rolls back already-written field (07:42 -> 0x11) */
+    /* Partial multi-field failure rolls back already-written field (07:42 -> 0x11) */
     badReg = 0x53; CHECK(!writeSetting(2, 2) && reg[7][0x42] == 0x11 && reg[6][0x62] == 1); badReg = -1;
     CHECK(readSetting(2, &v) && v == 0);
     CHECK(writeSetting(2, 2)); CHECK(readSetting(2, &v) && v == 2);
@@ -251,7 +316,7 @@ int main(void) {
     reg[13][0x48] = 0xcc; w = writes; CHECK(readSetting(3, &v) && v == -1);
     CHECK(!writeSetting(3, 1) && reg[13][0x48] == 0xcc && writes == w);
     reg[13][0x48] = 0xfc; CHECK(writeSetting(3, 1) && reg[13][0x48] == 0xfd);
-    /* CPI downshift (key 4: 05:44 bit 6 only; 06:6B untouched) & Rest deadzone (key 15: 06:6B mask 0x3F) */
+    /* CPI downshift (key 4) & Rest deadzone (key 15) */
     reg[5][0x44] = 0x85; reg[6][0x6b] = 0xa0;
     CHECK(readSetting(4, &v) && v == 0 && readSetting(15, &v) && v == 1);
     CHECK(writeSetting(4, 1) && reg[5][0x44] == 0xc5 && reg[6][0x6b] == 0xa0);
@@ -264,19 +329,16 @@ int main(void) {
     reg[6][0x6b] = 0xa0;
     CHECK(!writeSetting(15, 3));
 
-    /* Paired Landing Smoothing (key 5: 0C:4D + 18:54) & High-DPI Smoothing (key 16: 0D:4F mask 0x83) */
+    /* Paired Landing Smoothing (key 5) & High-DPI Smoothing (key 16) */
     reg[12][0x4d] = 0x02; reg[24][0x54] = 0x90;
     CHECK(readSetting(5, &v) && v == -1);
     CHECK(writeSetting(5, 0) && reg[12][0x4d] == 0x02 && reg[24][0x54] == 0x02 && readSetting(5, &v) && v == 0);
-    /* P1-3: Second register (18:54) failure rolls back first register (0C:4D) cleanly */
     badReg = 0x54; CHECK(!writeSetting(5, 1) && !lastPresetRollbackFailed() && reg[12][0x4d] == 0x02 && reg[24][0x54] == 0x02); badReg = -1;
     CHECK(readSetting(5, &v) && v == 0);
-    /* P1-3: Forward write takes effect on 18:54 (drops ACK once); rollback write also drops ACK once -> readback still verifies restored */
     badReg = 0x54; dropSpiWriteAck = 2;
     CHECK(!writeSetting(5, 1) && !lastPresetRollbackFailed() && reg[12][0x4d] == 0x02 && reg[24][0x54] == 0x02);
     badReg = -1; dropSpiWriteAck = 0;
     CHECK(readSetting(5, &v) && v == 0);
-    /* P1-3: Forward write takes effect on 18:54 (drops ACK once), rollback write truly fails -> lastPresetRollbackFailed() reports 1, clear resets it */
     badReg = 0x54; dropSpiWriteAck = 1;
     CHECK(!writeSetting(5, 1) && lastPresetRollbackFailed() && reg[12][0x4d] == 0x02 && reg[24][0x54] == 0x04);
     clearPresetRollbackFailed();
@@ -299,6 +361,8 @@ int main(void) {
     reg[13][0x4f] = 0x18;
     CHECK(!writeSetting(16, 4));
 
+    /* LOD asymmetric/symmetric & rollback */
+    CHECK(probeLodAsymSupported());
     CHECK(readSetting(1, &v) && v == 1);
     CHECK(!readSetting(10, &v)); CHECK(writeSetting(10, (26 << 8) | 25)); CHECK(readSetting(1, &v) && v == 3);
     CHECK(readSetting(10, &v) && v == ((26 << 8) | 25)); w = writes; CHECK(writeSetting(10, v) && writes == w);
@@ -306,6 +370,10 @@ int main(void) {
     CHECK(writeSetting(1, 0)); CHECK(readSetting(10, &v) && v == ((26 << 8) | 25));
     mismatchMode = 1; CHECK(!writeSetting(10, (2 << 8) | 1)); mismatchMode = 0;
     CHECK(writeSetting(10, (2 << 8) | 1)); CHECK(writeSetting(1, 2)); badCmd = 3; CHECK(!writeSetting(10, (2 << 8) | 1)); badCmd = -1;
+    /* Bad header on 0B:8B/0B:85 rejected */
+    mockLodBadHeader = 1;
+    CHECK(!probeLodAsymSupported() && !readSetting(1, &v));
+    mockLodBadHeader = 0;
 
     CHECK(writeSetting(6, 1) && readSetting(6, &v) && v == 1);
     profiles[0][2] = 0x80; angleOn[0] = 0;
@@ -318,10 +386,10 @@ int main(void) {
     w = writes; CHECK(!writeSetting(8, -1) && !writeSetting(8, 65536) && writes == w);
     CHECK(writeSetting(9, 50) && pct == 128); CHECK(!writeSetting(9, 1));
 
-    /* P1-04: Wireless dual-selector polling rate persistence & stored readback */
+    /* Wireless dual-selector polling rate: selector-1 write failure MUST roll back selector-0 cleanly! */
     failPersistRate = 1;
-    CHECK(!writeSetting(0, 4000) && rates[0] == 2 && rates[1] == 8);
-    CHECK(readSetting(0, &v) && v == 4000 && readWirelessRateStored(&v) && v == 1000);
+    CHECK(!writeSetting(0, 4000) && rates[0] == 8 && rates[1] == 8);
+    CHECK(readSetting(0, &v) && v == 1000 && readWirelessRateStored(&v) && v == 1000);
     failPersistRate = 0;
     CHECK(writeSetting(0, 4000) && rates[0] == 2 && rates[1] == 2 && readWirelessRateStored(&v) && v == 4000);
     w = writes; CHECK(writeSetting(0, 4000) && writes == w);
@@ -340,6 +408,7 @@ int main(void) {
 
     pid = 0xc0; mockPollingV2 = 0;
     CHECK(!readSetting(14, &v) && !readWirelessRateStored(&v) && !readReceiverSlots(&v));
+    CHECK(readCharging(&v) && v == 1); /* Dual-mode wired USB (0x00C0) supports battery/charging! */
     {
         B sv[8] = {0};
         CHECK(!readReceiverSlotVersions(sv));
@@ -358,10 +427,8 @@ int main(void) {
     CHECK(readActiveStage(&v) && v == 2 && readStages(prev) && prev[1] == 5);
     CHECK(writeActiveStage(3) && activeStage == 3 && stages[1] == 5 && readActiveStage(&v) && v == 3);
     CHECK(!writeActiveStage(6));
-    /* P1-09: writeActiveStage must refuse blind write if baseline read fails */
     badCmd = 0x80; w = writes; CHECK(!writeActiveStage(2) && writes == w); badCmd = -1;
     activeStage = 1; stages[1] = 1;
-    /* P2-4: stagesValid rejects DPI < 100 */
     {
         B badTbl[38];
         memcpy(badTbl, stages, 38);
@@ -408,12 +475,11 @@ int main(void) {
         CHECK(readCurveThreshold(2, &v) && v == 18);
         CHECK(!writeCurveThreshold(2, 251) && !writeCurveThreshold(4, 10));
         CHECK(readCustomCurve(curveOut) && curveOut[0] == 1.0f && curveOut[249] == 1.0f);
-        customCurveSeq = 7; /* simulate leftover counter; writeCustomCurve must reset via 0B:11 */
+        customCurveSeq = 7;
         CHECK(writeCustomCurve(curveIn));
         CHECK(readCustomCurve(curveOut) && memcmp(curveOut, curveIn, sizeof curveIn) == 0);
         CHECK(memcmp(customCurveActive, curveIn, sizeof curveIn) == 0);
 
-        /* P1-02: prevMode read failure, non-custom mode restoration, mid-write failure, and restore failure/mismatch */
         badCmd = 0x91; w = writes; CHECK(!writeCustomCurve(curveIn) && writes == w); badCmd = -1;
         profiles[0][1] = 1; profiles[1][1] = 1; customCurveSeq = 7;
         CHECK(writeCustomCurve(curveIn));
@@ -432,7 +498,6 @@ int main(void) {
         mismatchRestoreCurve = 0;
         profiles[0][1] = 3;
 
-        /* P2-01: protocol range [0.10, 5.00] allowed cleanly; out-of-range and NaN rejected */
         curveIn[0] = 0.15f; curveIn[1] = 4.50f;
         CHECK(writeCustomCurve(curveIn) && readCustomCurve(curveOut) &&
               curveOut[0] == 0.15f && curveOut[1] == 4.50f);
@@ -454,27 +519,32 @@ int main(void) {
     mockMapCount = 8; mockNoHook = 0; mockNoCurve = 0;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && hasV2S);
     CHECK(readStagesEx(prev, &hasStages) && hasStages);
+    /* HyperPolling device must NEVER fall back to legacy 00:05 on write */
+    mockPollingV2 = 0; w = writes;
+    CHECK(!writeSetting(0, 1000) && writes == w);
+    mockPollingV2 = 1;
 
-    /* Profile (b): DeathAdder V3 Wired 8K (0x00B2) - wired 00:C0 8K, 0B:86 livehook, no battery/receiver, zeroed stage reserved bytes */
-    pid = 0x00B2; mockPollingV2 = 1; mockDpiStages = 1; mockZeroStageReserved = 1;
+    /* Profile (b): DeathAdder V3 Wired 8K (0x00B2) - pure wired, no battery/receiver, 8K 00:C0, 0B:86 livehook */
+    pid = 0x00B2; mockPollingV2 = 1; mockDpiStages = 1; mockZeroStageReserved = 2;
     mockNoHook = 0; mockNoCurve = 0; rates[0] = 8;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && !hasV2S);
     CHECK(!readWirelessRateStored(&v) && !readCharging(&v) && !readReceiverConn(&v) && !readSetting(14, &v));
     CHECK(writeSetting(0, 8000) && rates[0] == 1 && readSetting(0, &v) && v == 8000);
-    CHECK(writeSetting(2, 1) && readSetting(2, &v) && v == 1); /* 0B:86 livehook active */
+    CHECK(writeSetting(2, 1) && readSetting(2, &v) && v == 1);
     stages[0] = stages[1] = 1; stages[2] = 1;
     stages[3] = 1; stages[4] = 6; stages[5] = 64; stages[6] = 6; stages[7] = 64; stages[8] = 0; stages[9] = 0;
     CHECK(readStagesEx(prev, &hasStages) && hasStages);
+    /* Newly added stage with firmware-filled non-zero reserved bytes (0x1234) accepted on readback */
     memcpy(d, prev, 38); d[1] = 2; d[2] = 2; d[10] = 2;
     d[11] = 0x03; d[12] = 0x20; d[13] = 0x03; d[14] = 0x20;
     d[15] = (B)(factoryStageCpi(1) >> 8); d[16] = (B)factoryStageCpi(1);
-    CHECK(writeStages(prev, d) && stages[2] == 2 && stages[15] == 0 && stages[16] == 0);
-    /* DeathAdder V3 maxDpi = 30000: 35000 DPI must be rejected */
+    CHECK(writeStages(prev, d) && stages[2] == 2 && stages[15] == 0x12 && stages[16] == 0x34);
+    mockZeroStageReserved = 1;
     CHECK(readStagesEx(prev, &hasStages));
     memcpy(d, prev, 38); d[4] = (35000 >> 8); d[5] = (35000 & 255);
     CHECK(!writeStages(prev, d));
 
-    /* Profile (c): Basilisk V3 Wired 1K (0x0099) - 00:C0->0x05 fallback to 00:85 (125/250/500/1000Hz), 11 buttons, no curve/no 0B:86 */
+    /* Profile (c): Basilisk V3 Wired 1K (0x0099) */
     pid = 0x0099; mockPollingV2 = 0; mockDpiStages = 1; mockZeroStageReserved = 1;
     mockMapCount = 11; mockNoHook = 1; mockNoCurve = 1; rates[0] = 4;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && !hasV2 && !hasV2S);
@@ -484,10 +554,9 @@ int main(void) {
     CHECK(writeSetting(0, 1000) && rates[0] == 1 && readSetting(0, &v) && v == 1000);
     CHECK(!writeSetting(0, 2000));
     CHECK(readMappingEx(0, &mapCnt, bigIds, bigRows) && mapCnt == 11 && bigIds[10] == 12);
-    CHECK(!readMapping(0, ids, rows)); /* legacy 8-btn wrapper rejects 11-btn device */
+    CHECK(!readMapping(0, ids, rows));
     CHECK(!readSetting(2, &v) && lastCommandStatus() == 5);
     CHECK(!readCurveThreshold(0, &v) && lastCommandStatus() == 5);
-    /* Basilisk V3 maxDpi = 26000; DeathAdder Essential 2021 (0x0098) maxDpi = 6400 */
     CHECK(readStagesEx(prev, &hasStages));
     memcpy(d, prev, 38); d[4] = (27000 >> 8); d[5] = (27000 & 255);
     CHECK(!writeStages(prev, d));
@@ -496,12 +565,11 @@ int main(void) {
     memcpy(d, prev, 38); d[4] = (8000 >> 8); d[5] = (8000 & 255);
     CHECK(!writeStages(prev, d));
 
-    /* Profile (d): Legacy Razer Mouse (0x005C DeathAdder Elite) - 04:86->0x05 fallback to 04:85 single XY DPI */
+    /* Profile (d): Legacy Razer Mouse (0x005C DeathAdder Elite) - 04:85 single XY DPI */
     pid = 0x005C; mockPollingV2 = 0; mockDpiStages = 0; mockSingleX = 1200; mockSingleY = 1200;
     CHECK(readStagesEx(prev, &hasStages) && !hasStages && prev[2] == 1 && ((prev[4] << 8) | prev[5]) == 1200);
     memcpy(d, prev, 38); d[4] = (3200 >> 8); d[5] = (3200 & 255); d[6] = (3200 >> 8); d[7] = (3200 & 255);
     CHECK(writeStages(prev, d) && mockSingleX == 3200 && mockSingleY == 3200);
-    /* Multi-stage writes rejected on 04:85 device */
     CHECK(readStagesEx(prev, &hasStages));
     memcpy(d, prev, 38); d[2] = 2; d[10] = 2; d[11] = 3; d[12] = 32; d[13] = 3; d[14] = 32;
     CHECK(!writeStages(prev, d));
@@ -511,8 +579,7 @@ int main(void) {
     mockNoHook = 0; mockNoCurve = 0; rates[0] = 1;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && !hasV2S);
     CHECK(readSetting(0, &v) && v == 8000);
-    CHECK(!writeSetting(0, 4000)); /* P1-Astra: unknown PID must default to read-only! */
-    /* Viper V4 Pro (0x00E5) maxDpi = 50000: 50000 accepted, 50050 rejected */
+    CHECK(!writeSetting(0, 4000));
     pid = 0x00E5;
     CHECK(readStagesEx(prev, &hasStages));
     memcpy(d, prev, 38); d[4] = (50000 >> 8); d[5] = (50000 & 255); d[6] = (50000 >> 8); d[7] = (50000 & 255);
@@ -521,14 +588,18 @@ int main(void) {
     memcpy(d, prev, 38); d[4] = (50050 >> 8); d[5] = (50050 & 255);
     CHECK(!writeStages(prev, d));
     pid = 0x00FF;
-    /* Timeout (status 4) on 00:C0 must NOT fall back to 00:85 */
+    /* Timeout (4) or real I/O error (-1) on 00:C0 or 04:86 MUST NEVER fall back */
     mockPollingV2Timeout = 1;
     CHECK(!probePollingCapabilities(&hasV2, &hasV2S) && !readSetting(0, &v) && lastCommandStatus() == 4);
+    mockPollingV2Timeout = 2;
+    CHECK(!probePollingCapabilities(&hasV2, &hasV2S) && !readSetting(0, &v) && lastCommandStatus() == -1);
     mockPollingV2Timeout = 0;
-    /* NOT_SUPPORTED (status 5) on 00:C0 cleanly falls back to 00:85 */
+    mockDpiStages = -1;
+    CHECK(!readStagesEx(prev, &hasStages) && lastCommandStatus() == -1);
+    mockDpiStages = 1;
+    /* NOT_SUPPORTED (5), FAILURE (3), zeroed (2) fall back cleanly on read */
     mockPollingV2 = 0; rates[0] = 4;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && !hasV2 && !hasV2S && readSetting(0, &v) && v == 250);
-    /* P1-3 (L3): Legacy firmware returning status 3 (FAILURE) or status 2 (zeroed payload) falls back cleanly */
     mockPollingV2 = 3; rates[0] = 2;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && !hasV2 && !hasV2S && readSetting(0, &v) && v == 500);
     mockPollingV2 = 2; rates[0] = 1;
@@ -537,11 +608,116 @@ int main(void) {
     CHECK(readStagesEx(prev, &hasStages) && !hasStages && ((prev[4] << 8) | prev[5]) == 1600);
     mockDpiStages = 2; mockSingleX = 2400; mockSingleY = 2400;
     CHECK(readStagesEx(prev, &hasStages) && !hasStages && ((prev[4] << 8) | prev[5]) == 2400);
-    /* P1-2 (L3): Wireless mouse with transient selector-1 read timeout must NOT falsely succeed when runtime == target */
+    /* Wireless mouse with transient selector-1 read timeout (4) or I/O error (-1) fails probe & write */
     pid = 0xc1; mockPollingV2 = 1; mockDpiStages = 1; rates[0] = 8; rates[1] = 4;
     mockFailStoredRateRead = 1;
-    CHECK(!writeSetting(0, 1000));
+    CHECK(!probePollingCapabilities(&hasV2, &hasV2S) && !writeSetting(0, 1000));
+    mockFailStoredRateRead = 2;
+    CHECK(!probePollingCapabilities(&hasV2, &hasV2S) && !writeSetting(0, 1000));
     mockFailStoredRateRead = 0;
+
+    /* Profile (f): DeathAdder V3 Pro Wired (0x00B6) - short reply (-2) falls back to 00:85/00:05, 38B stages, stock LOD mode=0, dual-mode charging */
+    pid = 0x00B6; mockPollingV2 = 1; mockPollingV2Short = 2; mockDpiStages = 38; mockZeroStageReserved = 1;
+    mockNoHook = 1; mockNoCurve = 1; rates[0] = 2;
+    CHECK(readCharging(&v) && v == 1);
+    CHECK(probePollingCapabilities(&hasV2, &hasV2S) && !hasV2 && !hasV2S);
+    CHECK(readSetting(0, &v) && v == 500);
+    CHECK(writeSetting(0, 1000) && rates[0] == 1 && readSetting(0, &v) && v == 1000);
+    CHECK(!writeSetting(0, 2000));
+    stages[0] = stages[1] = 1; stages[2] = 2;
+    stages[3] = 1; stages[4] = 0x03; stages[5] = 0x20; stages[6] = 0x03; stages[7] = 0x20; stages[8] = 0; stages[9] = 0;
+    stages[10] = 2; stages[11] = 0x06; stages[12] = 0x40; stages[13] = 0x06; stages[14] = 0x40; stages[15] = 0; stages[16] = 0;
+    CHECK(readStagesEx(prev, &hasStages) && hasStages && prev[2] == 2);
+    memcpy(d, prev, 38); d[1] = 2; d[11] = 0x0C; d[12] = 0x80; d[13] = 0x0C; d[14] = 0x80;
+    CHECK(writeStages(prev, d) && stages[1] == 2 && stages[11] == 0x0C && stages[12] == 0x80);
+    /* Stock LOD mode=0 returns -1 (distinct from sym Low=0), and failing mid-write flags lodRollbackFailed without writing (0,0) */
+    mode = 0; sym = 0; mockNoLodAsym = 0;
+    CHECK(readSetting(1, &v) && v == -1);
+    badCmd = 11;
+    CHECK(!writeSetting(1, 0) && lastLodRollbackFailed() && mode == 0);
+    clearLodRollbackFailed(); CHECK(!lastLodRollbackFailed());
+    badCmd = -1;
+    CHECK(writeSetting(1, 0) && mode == 1 && sym == 0 && readSetting(1, &v) && v == 0);
+    CHECK(writeSetting(1, 2) && mode == 1 && sym == 2 && readSetting(1, &v) && v == 2);
+
+    /* Profile (g): DeathAdder V3 Pro Stock 1K Wireless (0x00B7) - max 1000 Hz, 1-byte 00:C0, symmetric-only LOD + 0B:03 status 5 */
+    pid = 0x00B7; mockPollingV2 = 1; mockPollingV2Short = 1; mockStoredRateZero = 1; rates[0] = 8;
+    CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && !hasV2S);
+    CHECK(readSetting(0, &v) && v == 1000);
+    CHECK(!writeSetting(0, 4000) && !writeSetting(0, 8000)); /* Stock 1K dongle caps at 1000 Hz */
+    CHECK(writeSetting(0, 500) && rates[0] == 16 && readSetting(0, &v) && v == 500);
+    mockNoLodAsym = 1; mockLodCalibUnsupported = 1; mode = 1; sym = 1;
+    CHECK(!probeLodAsymSupported());
+    CHECK(writeSetting(1, 0) && mode == 1 && sym == 0 && readSetting(1, &v) && v == 0);
+    mockNoLodAsym = 0; mockLodCalibUnsupported = 0;
+
+    /* Profile (h): HyperPolling Wireless Dongle (0x00B3) - 8K + verified 0xFF stored rate probe/write/rollback */
+    pid = 0x00B3; mockPollingV2 = 1; mockPollingV2Short = 1; mockStoredRateZero = 1; mockRxStoredSupport = 1;
+    rates[0] = 8; rxStoredRate = 8;
+    CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && hasV2S);
+    CHECK(readWirelessRateStored(&v) && v == 1000);
+    CHECK(writeSetting(0, 2000) && rates[0] == 4 && rxStoredRate == 4 && readSetting(0, &v) && v == 2000);
+    CHECK(readWirelessRateStored(&v) && v == 2000);
+    CHECK(writeSetting(0, 4000) && rates[0] == 2 && rxStoredRate == 2 && readSetting(0, &v) && v == 4000);
+    mockFailRxStoredWrite = 1;
+    CHECK(!writeSetting(0, 8000) && rates[0] == 2 && rxStoredRate == 2); /* Selector-0 rolled back on 0xFF selector-1 fail */
+    mockFailRxStoredWrite = 0;
+    /* 0xFF probe transient failure (4 / -1 / 1) must abort writeSetting without writing selector 0 */
+    {
+        int prevW = writes;
+        mockFailRxStoredRead = 1; CHECK(!writeSetting(0, 8000) && writes == prevW);
+        mockFailRxStoredRead = 2; CHECK(!writeSetting(0, 8000) && writes == prevW);
+        mockFailRxStoredRead = 3; CHECK(!writeSetting(0, 8000) && writes == prevW);
+        mockFailRxStoredRead = 0;
+    }
+    CHECK(writeSetting(0, 8000) && rates[0] == 1 && rxStoredRate == 1 && readSetting(0, &v) && v == 8000);
+    /* Profile (h) DPI 35K support on 0x00B3 */
+    mockDpiStages = 1;
+    memset(stages, 0, sizeof stages); stages[0] = 1; stages[1] = 1; stages[2] = 1;
+    stages[3] = 1; stages[4] = 0x88; stages[5] = 0xB8; stages[6] = 0x88; stages[7] = 0xB8; /* 35000 DPI */
+    CHECK(readStages(prev) && prev[4] == 0x88 && prev[5] == 0xB8);
+    mockPollingV2Short = 0; mockStoredRateZero = 0; mockRxStoredSupport = 0;
+
+    /* Profile (i): Mouse Dock Pro (0x00A4) & Viper V3 Pro SE 1K Wireless (0x00DF) */
+    pid = 0x00A4; mockPollingV2 = 1; mockPollingV2Short = 1; mockStoredRateZero = 1; mockRxStoredSupport = 1;
+    rates[0] = 8; rxStoredRate = 8;
+    CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && hasV2S);
+    CHECK(writeSetting(0, 8000) && rates[0] == 1 && rxStoredRate == 1 && readSetting(0, &v) && v == 8000);
+    mockPollingV2Short = 0; mockStoredRateZero = 0; mockRxStoredSupport = 0;
+    pid = 0x00DF; mockPollingV2 = 1; mockPollingV2Short = 1; mockStoredRateZero = 1; rates[0] = 8;
+    CHECK(readSetting(0, &v) && v == 1000);
+    CHECK(!writeSetting(0, 4000) && !writeSetting(0, 8000)); /* Stock 1K dongle caps at 1000 Hz */
+    CHECK(writeSetting(0, 500) && rates[0] == 16 && readSetting(0, &v) && v == 500);
+    mockPollingV2Short = 0; mockStoredRateZero = 0;
+
+    /* L3 Power/Battery gating & validation + writeActiveStage bounds + mode==0 asym 0B:05 fail */
+    pid = 0x00B2; /* Pure wired, no battery */
+    CHECK(!readCharging(&v) && !readSetting(8, &v) && !readSetting(9, &v));
+    CHECK(!writeSetting(8, 300) && !writeSetting(9, 20));
+    pid = 0x00C1;
+    charging = 2; CHECK(!readCharging(&v)); /* Reject non-0/1 charging byte */
+    charging = 0; CHECK(readCharging(&v) && v == 0);
+    charging = 1; CHECK(readCharging(&v) && v == 1);
+    pct = 0; CHECK(!readSetting(9, &v)); /* Reject decoded low-battery < 5 */
+    pct = 51; CHECK(readSetting(9, &v) && v == 20);
+    {
+        int prevW = writes;
+        CHECK(!writeSetting(9, 4) && !writeSetting(9, 101) && writes == prevW);
+        CHECK(!writeSetting(8, -1) && !writeSetting(8, 65536) && writes == prevW);
+    }
+    /* writeActiveStage rejects stage > count */
+    mockDpiStages = 1;
+    memset(stages, 0, sizeof stages); stages[0] = 1; stages[1] = 1; stages[2] = 2;
+    stages[3] = 1; stages[4] = 0x03; stages[5] = 0x20; stages[6] = 0x03; stages[7] = 0x20;
+    stages[10] = 2; stages[11] = 0x06; stages[12] = 0x40; stages[13] = 0x06; stages[14] = 0x40;
+    CHECK(!writeActiveStage(3));
+    CHECK(writeActiveStage(2) && activeStage == 2);
+    /* mode==0 write asymmetric LOD failing at 0B:05 NEVER writes (0,0) to 0B:0B */
+    mode = 0; sym = 0; lift = 0; land = 0; calibration = 0; mockLodWroteZeroZero = 0;
+    badCmd = 5;
+    CHECK(!writeSetting(10, (2 << 8) | 1) && lastLodRollbackFailed() && !mockLodWroteZeroZero);
+    clearLodRollbackFailed();
+    badCmd = -1;
 
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
     return 0;

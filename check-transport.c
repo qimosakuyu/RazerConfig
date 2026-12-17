@@ -2,12 +2,17 @@
    a device, loads hid.dll, or calls SetupAPI. */
 #include "transport.c"
 #include <stdio.h>
+#include <stdlib.h>
 
 static BYTE sent[REPORT_BYTES];
-static int reply, packets, mockOnlyTx = 0;
+static int reply, packets, mockOnlyTx = 0, mockFailSet = 0, mockFailGet = 0;
+static int checks = 0;
+
+#define CHECK(cond) do { ++checks; if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); exit(1); } } while (0)
 
 static BOOLEAN WINAPI simulatedSet(HANDLE h, void *data, ULONG size) {
     if (h != (HANDLE)(ULONG_PTR)1 || size != sizeof sent) return FALSE;
+    if (mockFailSet) return FALSE;
     if (reply >= 6 && reply <= 7) {
         BYTE *report = (BYTE *)data;
         if (report[7] != 0 || report[8] != (packets < 3 ? 0x81 : 0x87) ||
@@ -21,31 +26,14 @@ static BOOLEAN WINAPI simulatedSet(HANDLE h, void *data, ULONG size) {
 static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
     BYTE *r = (BYTE *)data;
     if (h != (HANDLE)(ULONG_PTR)1 || size != sizeof sent) return FALSE;
+    if (mockFailGet) return FALSE;
     memcpy(r, sent, size);
     if (reply == 13) {
         /* Only respond on mockOnlyTx (never 0xFF unless explicitly tested). */
         if (sent[2] == mockOnlyTx) {
             r[1] = 2;
             r[9] = 0xaa; r[12] = 0xfc;
-        } else if (reply == 14) {
-        /* P1-Astra: Short/truncated reply (r[6] < minReplyLen) on status=2 must be rejected with status=-1 */
-        r[1] = 2;
-        r[6] = 1;
-    } else if (reply == 15) {
-        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request); byte 10+ has junk that MUST NOT be copied */
-        r[1] = 2;
-        r[6] = 10;
-        r[19] = 0xEE;
-    } else if (reply == 16) {
-        /* P1-Astra: r[6] > 80 (81) must be rejected with status=-1 */
-        r[1] = 2;
-        r[6] = 81;
-    } else if (reply == 17) {
-        /* P1-Astra: Malformed 0B:86 BUSY (r[6]=1 < 4) must abort immediately without retrying */
-        r[1] = 3;
-        r[6] = 1;
-        r[9] = 0xbb;
-    } else {
+        } else {
             r[1] = 4;
         }
     } else if (reply == 8) {
@@ -56,35 +44,62 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         if (packets == 1) { r[1] = 3; r[9] = 0xbb; }
         else { r[1] = 2; r[9] = 0xaa; r[12] = 0xfc; }
     } else if (reply == 10) {
-        /* P1-03: Write gets BUSY on attempt 1, then TIMEOUT (4) on attempt 2 -> must NOT send attempt 3 */
+        /* Write gets BUSY on attempt 1, then TIMEOUT (4) on attempt 2 -> must NOT send attempt 3 */
         if (packets == 1) { r[1] = 3; r[9] = 0xbb; }
         else { r[1] = 4; }
     } else if (reply == 11) {
-        /* P0-01: Version check replies distinct bytes per TXID */
+        /* Version check replies distinct bytes per TXID */
         r[1] = 2;
         r[9] = 1; r[10] = (sent[2] == RECEIVER_TX) ? 14 : 15; r[11] = (sent[2] == RECEIVER_TX) ? 0 : 9;
     } else if (reply == 12) {
-        /* P0-01: Cross-TXID reply must be rejected */
+        /* Cross-TXID reply must be rejected */
         r[1] = 2;
         r[2] = (sent[2] == MOUSE_TX) ? RECEIVER_TX : MOUSE_TX;
     } else if (reply == 14) {
-        /* P1-Astra: Short/truncated reply (r[6] < minReplyLen) on status=2 must be rejected with status=-1 */
+        /* Short/truncated reply (r[6] < minReplyLen) on status=2 must be rejected with status=-2 */
         r[1] = 2;
         r[6] = 1;
     } else if (reply == 15) {
-        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request); byte 10+ has junk that MUST NOT be copied */
+        /* Valid shorter 04:86 1-stage reply (r[6]=10 on 80B request); byte 10+ has junk that MUST NOT be copied */
         r[1] = 2;
         r[6] = 10;
         r[19] = 0xEE;
     } else if (reply == 16) {
-        /* P1-Astra: r[6] > 80 (81) must be rejected with status=-1 */
+        /* r[6] > 80 (81) must be rejected with status=-1 */
         r[1] = 2;
         r[6] = 81;
     } else if (reply == 17) {
-        /* P1-Astra: Malformed 0B:86 BUSY (r[6]=1 < 4) must abort immediately without retrying */
+        /* Malformed 0B:86 BUSY (r[6]=1 < 4) must abort immediately without retrying */
         r[1] = 3;
         r[6] = 1;
         r[9] = 0xbb;
+    } else if (reply == 18) {
+        /* Standard Razer BUSY (status 1) on attempt 1, then ACK on attempt 2 */
+        if (packets == 1) { r[1] = 1; }
+        else { r[1] = 2; }
+    } else if (reply == 19) {
+        /* OpenRazer / DAV3 Pro 00:C0 len=1 reply: r[6]=1 with polling mask in r[10] */
+        r[1] = 2;
+        r[6] = 1;
+        r[9] = 0x00;
+        r[10] = 0x01;
+    } else if (reply == 20) {
+        /* Standard BUSY (status 1) on attempt 1, then TIMEOUT (status 4) on attempt 2 */
+        if (packets == 1) { r[1] = 1; }
+        else { r[1] = 4; }
+    } else if (reply == 21) {
+        /* Short reply with r[6] = len - 1 (for testing 0B:8B=3, 0B:85=4, 00:C0 len=2 -> 1, len=1 -> 0) */
+        r[1] = 2;
+        r[6] = sent[6] > 0 ? (BYTE)(sent[6] - 1) : 0;
+    } else if (reply == 22) {
+        /* 0B:8B short reply r[6]=3 */
+        r[1] = 2; r[6] = 3;
+    } else if (reply == 23) {
+        /* 0B:85 short reply r[6]=4 */
+        r[1] = 2; r[6] = 4;
+    } else if (reply == 24) {
+        /* Standard BUSY with malformed r[6]=81 */
+        r[1] = 1; r[6] = 81;
     } else {
         r[1] = reply == 4 ? 4 : reply == 5 ? 5 : 2;
         if (reply == 0) { r[9] = 0xaa; r[12] = 0xfc; }
@@ -96,7 +111,7 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
 }
 
 int main(void) {
-    int i, foundTx = 0;
+    int i, foundTx = 0, st = 0;
     BYTE out[80];
     static const int responses[] = {0, 5, 2, 4, 3, 8, 9};
     static const int expected[]  = {1, 0, 0, -1, -1, -1, 1};
@@ -105,148 +120,228 @@ int main(void) {
     api.set = simulatedSet;
     api.get = simulatedGet;
 
-    /* P0-01: MOUSE_TX and RECEIVER_TX must be distinct */
-    if (MOUSE_TX == RECEIVER_TX || MOUSE_TX != 0x1f || RECEIVER_TX != 0xff) {
-        puts("FAIL: TXID constants collided");
-        return 10;
-    }
-    /* P0-01: Wired 00C0 mouseVersion() must actually send and succeed; receiverVersion() must fail */
+    /* TXID isolation */
+    CHECK(MOUSE_TX != RECEIVER_TX && MOUSE_TX == 0x1f && RECEIVER_TX == 0xff);
+
+    /* Wired 00C0 mouseVersion() succeeds; receiverVersion() refuses & sets lastStatus=0 */
     activePid = 0xc0; activeDev = lookupRazerDevice(0xc0); activeTx = MOUSE_TX;
     packets = 0; reply = 11;
-    if (!mouseVersion(out) || packets != 1 || sent[2] != MOUSE_TX || out[1] != 15 || out[2] != 9) {
-        puts("FAIL: wired mouseVersion failed");
-        return 11;
-    }
+    CHECK(mouseVersion(out) && packets == 1 && sent[2] == MOUSE_TX && out[1] == 15 && out[2] == 9);
     packets = 0;
-    if (receiverVersion(out) || packets != 0) {
-        puts("FAIL: wired receiverVersion should not send");
-        return 12;
-    }
-    /* P0-01: Wireless 00C1 uses distinct TXIDs for mouse vs receiver, and rejects cross-TXID replies */
+    CHECK(!receiverVersion(out) && packets == 0 && lastCommandStatus() == 0);
+
+    /* Wireless 00C1 uses distinct TXIDs for mouse vs receiver, and rejects cross-TXID replies */
     activePid = 0xc1; activeDev = lookupRazerDevice(0xc1); activeTx = MOUSE_TX;
     packets = 0; reply = 11;
-    if (!mouseVersion(out) || sent[2] != MOUSE_TX || out[1] != 15) return 13;
+    CHECK(mouseVersion(out) && sent[2] == MOUSE_TX && out[1] == 15);
     packets = 0;
-    if (!receiverVersion(out) || sent[2] != RECEIVER_TX || out[1] != 14) return 14;
+    CHECK(receiverVersion(out) && sent[2] == RECEIVER_TX && out[1] == 14);
     packets = 0; reply = 12;
-    if (mouseVersion(out)) return 15;
+    CHECK(!mouseVersion(out) && lastCommandStatus() == -1);
 
     for (i = 0; i < 7; i++) {
         packets = 0; reply = responses[i];
-        if (probeSensorHook() != expected[i] || packets != expPkts[i] ||
-            sent[7] != 11 || sent[8] != 0x86 || sent[9] != 2) {
-            printf("FAIL: probe response %d (pkts=%d)\n", reply, packets);
-            return 1;
-        }
-        if (responses[i] == 5 && lastCommandStatus() != 5) {
-            puts("FAIL: lastCommandStatus() did not record 5");
-            return 16;
-        }
+        CHECK(probeSensorHook() == expected[i] && packets == expPkts[i] &&
+              sent[7] == 11 && sent[8] == 0x86 && sent[9] == 2);
+        if (responses[i] == 5) CHECK(lastCommandStatus() == 5);
     }
-    /* Verify write retry on v1.15.09 transient BUSY */
+
+    /* Write retry on v1.15.09 transient BUSY */
     {
         BYTE a[4] = {1, 13, 0x48, 0xfc};
         packets = 0; reply = 9;
-        if (!command(11, 0x86, a, 4, out) || packets != 2 || out[0] != 0xaa) {
-            printf("FAIL: write transient BUSY retry (pkts=%d)\n", packets);
-            return 5;
-        }
-        /* P1-03: Write gets BUSY then timeout -> MUST stop at 2 packets, never send 3rd write */
+        CHECK(commandStatus(11, 0x86, a, 4, out, &st) && packets == 2 && out[0] == 0xaa && st == 2);
+        /* Write gets BUSY then timeout -> MUST stop at 2 packets, never send 3rd write */
         packets = 0; reply = 10;
-        if (command(11, 0x86, a, 4, out) || packets != 2 || lastCommandStatus() != 4) {
-            printf("FAIL: write BUSY->timeout sent %d packets (expected 2)\n", packets);
-            return 6;
-        }
+        CHECK(!commandStatus(11, 0x86, a, 4, out, &st) && packets == 2 && st == 4 && lastCommandStatus() == 4);
     }
+
     deviceCount = 2; discoveredPids[0] = 0xc1; discoveredPids[1] = 0xc0;
-    if (discoveredPid(-1) || discoveredPid(2) || discoveredPid(0) != 0xc1 || discoveredPid(1) != 0xc0) return 2;
-    puts("PASS 14 mock transport, TXID isolation & v1.15.09 BUSY checks; no device access.");
+    CHECK(!discoveredPid(-1) && !discoveredPid(2) && discoveredPid(0) == 0xc1 && discoveredPid(1) == 0xc0);
 
     packets = 0; reply = 6;
-    if (respondsOnTx(active, MOUSE_TX) || packets != 6) return 3;
+    CHECK(!respondsOnTx(active, MOUSE_TX) && packets == 6);
     packets = 0; reply = 7;
-    if (!respondsOnTx(active, MOUSE_TX) || packets != 4) return 4;
-    puts("PASS 2 mock handshake checks: dual timeout and 00:87 fallback.");
+    CHECK(respondsOnTx(active, MOUSE_TX) && packets == 4);
 
     /* Multi-device TXID probing & generic fallback checks */
     {
         const RazerDeviceInfo *unk = lookupRazerDevice(0x00FF);
         const RazerDeviceInfo *dav3 = lookupRazerDevice(0x00B2);
+        const RazerDeviceInfo *dav3p = lookupRazerDevice(0x00B7);
+        const RazerDeviceInfo *dav3pu = lookupRazerDevice(0x00B6);
+        const RazerDeviceInfo *hp = lookupRazerDevice(0x00B3);
         const RazerDeviceInfo *v3p = lookupRazerDevice(0x00C1);
-        if (findKnownRazerDevice(0x00FF) != NULL || unk->defaultTx != 0x1F ||
-            unk->maxDpi != 35000 || unk->maxPollingHz != 8000 ||
-            unk->isWireless != 0 || unk->hasHyperPolling != 1 || unk->hasReceiver != 0) {
-            puts("FAIL: generic fallback descriptor mismatch");
-            return 17;
+        CHECK(findKnownRazerDevice(0x00FF) == NULL && unk->defaultTx == 0x1F &&
+              unk->maxDpi == 35000 && unk->maxPollingHz == 8000 &&
+              unk->isWireless == 0 && unk->hasHyperPolling == 1 && unk->hasReceiver == 0 && unk->hasBattery == 0);
+        CHECK(dav3 && !dav3->isWireless && !dav3->hasReceiver && !dav3->hasBattery &&
+              dav3->maxPollingHz == 8000 && dav3->maxDpi == 30000);
+        CHECK(dav3p && dav3p->isWireless && dav3p->hasReceiver && dav3p->hasBattery &&
+              dav3p->maxPollingHz == 1000 && !dav3p->hasHyperPolling);
+        CHECK(dav3pu && !dav3pu->isWireless && !dav3pu->hasReceiver && dav3pu->hasBattery &&
+              dav3pu->maxPollingHz == 1000);
+        CHECK(hp && hp->isWireless && hp->hasReceiver && hp->hasBattery &&
+              hp->maxPollingHz == 8000 && hp->hasHyperPolling && hp->maxDpi == 35000);
+        {
+            const RazerDeviceInfo *dock = lookupRazerDevice(0x00A4);
+            const RazerDeviceInfo *v3pse = lookupRazerDevice(0x00DF);
+            CHECK(dock && dock->isWireless && dock->hasReceiver && dock->hasBattery &&
+                  dock->maxPollingHz == 8000 && dock->hasHyperPolling && dock->maxDpi == 35000);
+            CHECK(v3pse && v3pse->isWireless && v3pse->hasReceiver && v3pse->hasBattery &&
+                  v3pse->maxPollingHz == 1000 && !v3pse->hasHyperPolling && v3pse->maxDpi == 35000);
         }
-        if (!dav3 || dav3->isWireless || dav3->hasReceiver || dav3->maxPollingHz != 8000 || dav3->maxDpi != 30000) {
-            puts("FAIL: DeathAdder V3 descriptor mismatch");
-            return 18;
-        }
+
         /* probeActiveTx finds 0x3F on legacy/alt device and updates activeTx for probeSensorHook */
         reply = 13; mockOnlyTx = 0x3F; foundTx = 0;
-        if (!probeActiveTx(active, unk, &foundTx) || foundTx != 0x3F) {
-            puts("FAIL: probeActiveTx failed to discover 0x3F");
-            return 19;
-        }
+        CHECK(probeActiveTx(active, unk, &foundTx) && foundTx == 0x3F);
         activeTx = foundTx;
-        if (probeSensorHook() != 1 || sent[2] != 0x3F) {
-            puts("FAIL: probeSensorHook did not use activeTx=0x3F");
-            return 20;
-        }
+        CHECK(probeSensorHook() == 1 && sent[2] == 0x3F);
+
         /* Asleep wireless device (only 0xFF responds) MUST NOT match probeActiveTx */
         mockOnlyTx = RECEIVER_TX; foundTx = 0;
-        if (probeActiveTx(active, v3p, &foundTx)) {
-            puts("FAIL: probeActiveTx hijacked 0xFF on wireless device");
-            return 21;
-        }
-        if (!receiverResponds(active)) {
-            puts("FAIL: receiverResponds failed when 0xFF replied");
-            return 22;
-        }
-        /* P1-Astra: Unknown PID (0x00FF) refuses writes at transport layer (status 5, 0 packets sent) */
+        CHECK(!probeActiveTx(active, v3p, &foundTx));
+        CHECK(receiverResponds(active));
+
+        /* Unknown PID (0x00FF) refuses writes (including 0B:86 op=1) but allows 0B:86 read (op=2) */
         activePid = 0x00FF; activeDev = lookupRazerDevice(0x00FF); activeTx = MOUSE_TX;
         packets = 0; reply = 11;
         {
             BYTE wargs[2] = {0, 1};
-            if (command(0, 0x40, wargs, 2, out) || packets != 0 || lastCommandStatus() != 5) {
-                puts("FAIL: unknown PID allowed write command");
-                return 23;
-            }
+            BYTE spiW[4] = {1, 13, 0x48, 0xfc};
+            BYTE spiR[4] = {2, 13, 0x48, 0};
+            CHECK(!commandStatus(0, 0x40, wargs, 2, out, &st) && packets == 0 && st == 5);
+            CHECK(!commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 0 && st == 5);
+            reply = 0;
+            CHECK(commandStatus(11, 0x86, spiR, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
         }
-        /* P1-Astra: Truncated reply (r[6] < minReplyLen) rejected AND lastCommandStatus() == -1 (never 2!) */
+
+        /* Truncated reply (r[6] < minReplyLen) rejected with ST_SHORT_REPLY (-2), never 2 or -1 */
         activePid = 0x00C0; activeDev = lookupRazerDevice(0x00C0); activeTx = MOUSE_TX;
         packets = 0; reply = 14;
-        if (mouseVersion(out) || lastCommandStatus() != -1) {
-            puts("FAIL: truncated reply accepted or kept status=2");
-            return 24;
-        }
-        /* P1-Astra: Valid shorter 04:86 1-stage reply (r[6]=10) accepted & ONLY 10 bytes copied (out[10]==0) */
+        CHECK(!mouseVersion(out) && lastCommandStatus() == -2);
+
+        /* Valid shorter 04:86 1-stage reply (r[6]=10) accepted & ONLY 10 bytes copied (pre-filled 0xCC cleared to 0) */
+        memset(out, 0xCC, sizeof out);
         packets = 0; reply = 15;
         {
             BYTE sreq[80] = {1};
-            if (!command(4, 0x86, sreq, 80, out) || lastCommandStatus() != 2 || out[10] != 0) {
-                puts("FAIL: valid shorter 04:86 reply rejected or copied beyond r[6]");
-                return 25;
-            }
+            CHECK(commandStatus(4, 0x86, sreq, 80, out, &st) && st == 2 && out[10] == 0 && out[19] == 0);
         }
-        /* P1-Astra: r[6] > 80 rejected with status=-1 */
+
+        /* r[6] > 80 rejected with ST_IO_ERROR (-1) */
         packets = 0; reply = 16;
-        if (mouseVersion(out) || lastCommandStatus() != -1) {
-            puts("FAIL: r[6]=81 accepted");
-            return 26;
-        }
-        /* P1-Astra: Malformed 0B:86 BUSY (r[6]=1) aborts immediately without retry (packets==1, status==-1) */
+        CHECK(!mouseVersion(out) && lastCommandStatus() == -1);
+
+        /* Malformed 0B:86 BUSY (r[6]=1) aborts immediately without retry (packets==1, status==-1) */
         packets = 0; reply = 17;
         {
             BYTE spiw[4] = {1, 0, 0x40, 0x83};
-            if (command(11, 0x86, spiw, 4, out) || packets != 1 || lastCommandStatus() != -1) {
-                puts("FAIL: malformed 0B:86 BUSY retried or wrong status");
-                return 27;
-            }
+            CHECK(!commandStatus(11, 0x86, spiw, 4, out, &st) && packets == 1 && st == -1);
         }
+
+        /* Standard Razer BUSY (status 1) on write retries via SetFeature re-send; BUSY -> TIMEOUT stops at 2 packets */
+        activePid = 0x00B7; activeDev = lookupRazerDevice(0x00B7); activeTx = MOUSE_TX;
+        {
+            BYTE pargs[2] = {0, 1};
+            packets = 0; reply = 18;
+            CHECK(commandStatus(0, 0x40, pargs, 2, out, &st) && packets == 2 && st == 2);
+            packets = 0; reply = 20;
+            CHECK(!commandStatus(0, 0x40, pargs, 2, out, &st) && packets == 2 && st == 4);
+            packets = 0; reply = 24;
+            CHECK(!commandStatus(0, 0x40, pargs, 2, out, &st) && packets == 1 && st == -1);
+        }
+
+        /* OpenRazer / DAV3 Pro 00:C0 len=1 reply preserves rate mask in out[1]; len=2 with r[6]=1 rejected as -2 */
+        {
+            BYTE q1[1] = {0}, q2[2] = {0, 0};
+            packets = 0; reply = 19;
+            CHECK(commandStatus(0, 0xc0, q1, 1, out, &st) && st == 2 && out[1] == 0x01);
+            packets = 0; reply = 19;
+            CHECK(!commandStatus(0, 0xc0, q2, 2, out, &st) && st == -2);
+            packets = 0; reply = 21;
+            CHECK(!commandStatus(0, 0xc0, q1, 1, out, &st) && st == -2);
+        }
+
+        /* Short replies on 0B:8B (r[6]=3) and 0B:85 (r[6]=4) rejected with -2 */
+        {
+            BYTE lmode[4] = {0, 4, 0, 0}, lpair[11] = {0, 4};
+            packets = 0; reply = 22;
+            CHECK(!commandStatus(11, 0x8b, lmode, 4, out, &st) && st == -2);
+            packets = 0; reply = 23;
+            CHECK(!commandStatus(11, 0x85, lpair, 11, out, &st) && st == -2);
+        }
+
+        /* Real I/O failures (api.set / api.get returning FALSE) produce status == -1 */
+        {
+            BYTE q1[1] = {0};
+            mockFailSet = 1; packets = 0; reply = 11;
+            CHECK(!commandStatus(0, 0x85, q1, 1, out, &st) && packets == 0 && st == -1);
+            mockFailSet = 0; mockFailGet = 1; packets = 0;
+            CHECK(!commandStatus(0, 0x85, q1, 1, out, &st) && packets == 1 && st == -1);
+            mockFailGet = 0;
+        }
+
+        /* receiverCommandStatus on non-receiver device returns 0 and status 0 */
+        activePid = 0x00B6; activeDev = lookupRazerDevice(0x00B6); activeTx = MOUSE_TX;
+        {
+            BYTE a[1] = {0};
+            CHECK(!receiverCommandStatus(7, 0x90, a, 1, out, &st) && st == 0);
+        }
+
+        /* L3 T1: buildTxCandidates filters NULL, 0, 0xFF, deduplicates 0x3F, keeps custom TXID first */
+        {
+            int c[3] = {0};
+            RazerDeviceInfo d0 = { 0x00C1, L"Zero", 0x00, 35000, 8000, 1, 1, 1, 1 };
+            RazerDeviceInfo df = { 0x00C1, L"Rx",   0xFF, 35000, 8000, 1, 1, 1, 1 };
+            RazerDeviceInfo d3 = { 0x006E, L"Alt",  0x3F,  6400, 1000, 0, 0, 0, 0 };
+            RazerDeviceInfo d5 = { 0x00AA, L"Cust", 0x5F, 30000, 1000, 0, 0, 0, 1 };
+            CHECK(buildTxCandidates(NULL, c) == 2 && c[0] == 0x1F && c[1] == 0x3F);
+            CHECK(buildTxCandidates(&d0, c) == 2 && c[0] == 0x1F && c[1] == 0x3F);
+            CHECK(buildTxCandidates(&df, c) == 2 && c[0] == 0x1F && c[1] == 0x3F);
+            CHECK(buildTxCandidates(&d3, c) == 2 && c[0] == 0x3F && c[1] == 0x1F);
+            CHECK(buildTxCandidates(&d5, c) == 3 && c[0] == 0x5F && c[1] == 0x1F && c[2] == 0x3F);
+        }
+
+        /* L3 T2/T3: 0B:86 standard BUSY (r[1]==1) does not retry for op=1 or op=2; invalid op/len rejected */
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1); activeTx = MOUSE_TX;
+        {
+            BYTE badLen[3] = {1, 0, 0}, badOp[4] = {0, 0, 0, 0};
+            BYTE wr[4] = {1, 0, 0x10, 0}, rd[4] = {2, 0, 0x10, 0};
+            packets = 0; reply = 20;
+            CHECK(!commandStatus(11, 0x86, badLen, 3, out, &st) && packets == 0 && st == -1);
+            CHECK(!commandStatus(11, 0x86, badOp, 4, out, &st) && packets == 0 && st == -1);
+            packets = 0; reply = 20;
+            CHECK(!commandStatus(11, 0x86, wr, 4, out, &st) && packets == 1 && st == 1 && lastCommandStatus() == 1);
+            packets = 0; reply = 20;
+            CHECK(!commandStatus(11, 0x86, rd, 4, out, &st) && packets == 1 && st == 1 && lastCommandStatus() == 1);
+            packets = 0; reply = 24;
+            CHECK(!commandStatus(11, 0x86, wr, 4, out, &st) && packets == 1 && st == -1);
+            packets = 0; reply = 24;
+            CHECK(!commandStatus(11, 0x86, rd, 4, out, &st) && packets == 1 && st == -1);
+        }
+
+        /* L3 T4: receiverCommandStatus on hasReceiver==1 (0x00C1 & 0x00B3) uses TXID=0xFF */
+        {
+            BYTE a[4] = {0};
+            activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
+            packets = 0; reply = 11;
+            CHECK(receiverCommandStatus(0, 0x87, a, 4, out, &st) && sent[2] == RECEIVER_TX && st == 2 && lastCommandStatus() == 2);
+            activePid = 0x00B3; activeDev = lookupRazerDevice(0x00B3);
+            packets = 0; reply = 11;
+            CHECK(receiverCommandStatus(0, 0x87, a, 4, out, &st) && sent[2] == RECEIVER_TX && st == 2);
+        }
+
+        /* L3 T5: 00:C0 len=1 r[6]=1 only copies 2 bytes (out[2] stays 0) */
+        {
+            BYTE q1[1] = {0};
+            memset(out, 0xCC, sizeof out);
+            packets = 0; reply = 19;
+            CHECK(commandStatus(0, 0xc0, q1, 1, out, &st) && st == 2 && out[1] == 0x01 && out[2] == 0);
+        }
+
         activeTx = MOUSE_TX;
     }
-    puts("PASS 10 multi-device TXID, unknown read-only, r[6] bounds/copy, BUSY guard & 0xFF isolation checks.");
+    printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
     return 0;
 }

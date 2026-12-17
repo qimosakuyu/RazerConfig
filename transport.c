@@ -12,7 +12,9 @@ enum {
     MOUSE_TX = 0x1f,
     ALT_MOUSE_TX = 0x3f,
     RECEIVER_TX = 0xff,
-    DEVICE_LIMIT = 32
+    DEVICE_LIMIT = 32,
+    ST_IO_ERROR = -1,
+    ST_SHORT_REPLY = -2
 };
 
 typedef struct {
@@ -81,7 +83,7 @@ static struct {
 static CRITICAL_SECTION guard;
 static LONG guardState;
 static HANDLE active = INVALID_HANDLE_VALUE;
-static int activePid, activeTx = MOUSE_TX, lastStatus = -1, deviceCount;
+static int activePid, activeTx = MOUSE_TX, activeMouseOnlineFlag, lastStatus = ST_IO_ERROR, deviceCount;
 static const RazerDeviceInfo *activeDev;
 static int discoveredPids[DEVICE_LIMIT];
 static int discoveredProbed[DEVICE_LIMIT];
@@ -205,11 +207,13 @@ static BYTE packetXor(const BYTE *p) {
 }
 
 static int minReplyLen(int cls, int cmd, int reqLen) {
-    if (cls == 0x00 && (cmd == 0x81 || cmd == 0xc0)) return 2;
+    if (cls == 0x00 && cmd == 0x81) return 2;
+    if (cls == 0x00 && cmd == 0xc0) return reqLen == 1 ? 1 : 2;
     if (cls == 0x00 && cmd == 0x87) return 4;
     if (cls == 0x00 && cmd == 0x93) return 8;
     if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
-    if (cls == 0x0b && cmd == 0x86) return 4;
+    if (cls == 0x0b && (cmd == 0x86 || cmd == 0x8b)) return 4;
+    if (cls == 0x0b && cmd == 0x85) return 5;
     if (cls == 0x04 && cmd == 0x85) return 5;
     if (cls == 0x04 && cmd == 0x86) return 10;
     if (cls == 0x02 && cmd == 0x84) return 2;
@@ -229,7 +233,7 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                           int len, BYTE *out, int *replyStatus) {
     BYTE t[REPORT_BYTES] = {0}, r[REPORT_BYTES];
     int attempt, poll, matched, readOnly;
-    if (replyStatus) *replyStatus = -1;
+    if (replyStatus) *replyStatus = ST_IO_ERROR;
     /* Snapshot the payload first: a caller may reuse its reply buffer. */
     if (len > 0 && len <= ARG_BYTES && args) memcpy(t + 9, args, len);
     if (out) memset(out, 0, ARG_BYTES);
@@ -240,7 +244,7 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
         if (len != 4 || (t[9] != 1 && t[9] != 2)) return 0;
         readOnly = t[9] == 2;
     }
-    /* P1-Astra: Unknown VID 0x1532 PIDs default to strict READ-ONLY at transport layer. */
+    /* Unknown VID 0x1532 PIDs default to strict READ-ONLY at transport layer. */
     if (!readOnly && !findKnownRazerDevice(activePid)) {
         if (replyStatus) *replyStatus = 5;
         return 0;
@@ -249,19 +253,26 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
     t[89] = packetXor(t);
     for (attempt = 0; attempt < 3; ++attempt) {
         int busyReply = 0;
-        if (!api.set(h, t, REPORT_BYTES)) return 0;
+        if (replyStatus) *replyStatus = ST_IO_ERROR;
+        if (!api.set(h, t, REPORT_BYTES)) {
+            if (replyStatus) *replyStatus = ST_IO_ERROR;
+            return 0;
+        }
         Sleep(attempt ? 65 : 30);
         matched = 0;
         for (poll = 0; poll < 5; ++poll) {
             memset(r, 0, sizeof(r));
-            if (!api.get(h, r, REPORT_BYTES)) return 0;
+            if (!api.get(h, r, REPORT_BYTES)) {
+                if (replyStatus) *replyStatus = ST_IO_ERROR;
+                return 0;
+            }
             matched = matches(r, t);
             if (matched && replyStatus) *replyStatus = r[1];
             if (matched && cls == 0x0b && cmd == 0x86 &&
                 r[1] == 3 && r[9] == 0xbb) {
-                /* P1-Astra: Only treat 0B:86 0xBB as retryable BUSY when declared length is valid (4..80). */
+                /* Only treat 0B:86 0xBB as retryable BUSY when declared length is valid (4..80). */
                 if (r[6] < 4 || r[6] > ARG_BYTES) {
-                    if (replyStatus) *replyStatus = -1;
+                    if (replyStatus) *replyStatus = ST_IO_ERROR;
                     return 0;
                 }
                 if (replyStatus) *replyStatus = 1;
@@ -269,9 +280,12 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                 break;
             }
             if (matched && r[1] == 2) {
-                /* P1-Astra: Enforce minReplyLen <= r[6] <= ARG_BYTES, copy ONLY r[6] declared bytes, clear status=-1 on bad length. */
-                if (r[6] > ARG_BYTES || r[6] < (BYTE)minReplyLen(cls, cmd, len)) {
-                    if (replyStatus) *replyStatus = -1;
+                if (r[6] > ARG_BYTES) {
+                    if (replyStatus) *replyStatus = ST_IO_ERROR;
+                    return 0;
+                }
+                if (r[6] < (BYTE)minReplyLen(cls, cmd, len)) {
+                    if (replyStatus) *replyStatus = ST_SHORT_REPLY;
                     return 0;
                 }
                 if (cls == 0x0b && cmd == 0x86 &&
@@ -280,24 +294,43 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
                     if (replyStatus && !memcmp(r + 9, t + 9, 4)) *replyStatus = 5;
                     return 0;
                 }
-                if (out && r[6] > 0) memcpy(out, r + 9, r[6]);
+                if (out && r[6] > 0) {
+                    int copyLen = r[6];
+                    /* OpenRazer / HyperPolling 00:C0 with len=1 replies r[6]=1 while placing the rate mask in r[10]. */
+                    if (cls == 0x00 && cmd == 0xc0 && len == 1 && r[6] == 1) copyLen = 2;
+                    memcpy(out, r + 9, copyLen);
+                }
                 return 1;
+            }
+            if (matched && r[1] == 1 && r[6] > ARG_BYTES) {
+                if (replyStatus) *replyStatus = ST_IO_ERROR;
+                return 0;
             }
             if (matched && r[1] != 1) break;
             Sleep(15);
+        }
+        if (!matched && replyStatus) *replyStatus = ST_IO_ERROR;
+        /* Standard Razer BUSY (status 1) on wireless/HyperPolling dongles requires re-sending SetFeature. */
+        if (matched && r[1] == 1) {
+            if (r[6] > ARG_BYTES) {
+                if (replyStatus) *replyStatus = ST_IO_ERROR;
+                return 0;
+            }
+            if (!(cls == 0x0b && cmd == 0x86)) busyReply = 1;
         }
         /* For writes, ONLY retry when this exact attempt returned explicit BUSY
            (proving the write did not execute). Any timeout/unknown stops immediately. */
         if (busyReply) continue;
         if (!readOnly) break;
         if (matched && r[1] != 1 && r[1] != 4) break;
+        if (matched && r[1] == 1 && cls == 0x0b && cmd == 0x86) break;
     }
     return 0;
 }
 
 static int exchange(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
                     int len, BYTE *out) {
-    int status = -1;
+    int status = ST_IO_ERROR;
     int ok = exchangeStatus(h, txid, cls, cmd, args, len, out, &status);
     lastStatus = status;
     return ok;
@@ -305,7 +338,7 @@ static int exchange(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
 
 static int buildTxCandidates(const RazerDeviceInfo *dev, int candidates[3]) {
     int n = 0;
-    int defTx = dev ? dev->defaultTx : MOUSE_TX;
+    int defTx = (dev && dev->defaultTx && dev->defaultTx != RECEIVER_TX) ? dev->defaultTx : MOUSE_TX;
     candidates[n++] = defTx;
     if (defTx != MOUSE_TX) candidates[n++] = MOUSE_TX;
     if (defTx != ALT_MOUSE_TX) candidates[n++] = ALT_MOUSE_TX;
@@ -499,8 +532,9 @@ static void closeActive(void) {
     active = INVALID_HANDLE_VALUE;
     activePid = 0;
     activeTx = MOUSE_TX;
+    activeMouseOnlineFlag = 0;
     activeDev = NULL;
-    lastStatus = -1;
+    lastStatus = ST_IO_ERROR;
 }
 
 int bindDevice(int index) {
@@ -519,12 +553,14 @@ int bindDevice(int index) {
             active = h;
             activePid = pid;
             activeTx = tx;
+            activeMouseOnlineFlag = 1;
             activeDev = dev;
             result = 1;
         } else if (dev->hasReceiver && receiverResponds(h)) {
             active = h;
             activePid = pid;
-            activeTx = dev->defaultTx ? dev->defaultTx : MOUSE_TX;
+            activeTx = (dev->defaultTx && dev->defaultTx != RECEIVER_TX) ? dev->defaultTx : MOUSE_TX;
+            activeMouseOnlineFlag = 0;
             activeDev = dev;
             result = 1;
         } else {
@@ -536,6 +572,14 @@ int bindDevice(int index) {
 done:
     LeaveCriticalSection(&guard);
     return result;
+}
+
+int activeMouseOnline(void) {
+    int ok;
+    enterTransport();
+    ok = activeMouseOnlineFlag;
+    LeaveCriticalSection(&guard);
+    return ok;
 }
 
 int connectedPid(void) {
@@ -552,28 +596,40 @@ void disconnectDevice(void) {
     LeaveCriticalSection(&guard);
 }
 
-int command(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]) {
-    int ok, tx;
+int commandStatus(int cls, int cmd, unsigned char *args, int len, unsigned char out[80], int *outStatus) {
+    int ok, tx, status = ST_IO_ERROR;
     enterTransport();
     tx = activeTx ? activeTx : MOUSE_TX;
-    ok = exchange(active, tx, cls, cmd, args, len, out);
+    ok = exchangeStatus(active, tx, cls, cmd, args, len, out, &status);
+    lastStatus = status;
     LeaveCriticalSection(&guard);
+    if (outStatus) *outStatus = status;
     return ok;
 }
 
-int receiverCommand(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]) {
-    int ok = 0;
+int command(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]) {
+    return commandStatus(cls, cmd, args, len, out, NULL);
+}
+
+int receiverCommandStatus(int cls, int cmd, unsigned char *args, int len, unsigned char out[80], int *outStatus) {
+    int ok = 0, status = 0;
     const RazerDeviceInfo *dev;
     enterTransport();
     dev = currentDeviceInfoUnlocked();
-    if (dev && dev->hasReceiver)
-        ok = exchange(active, RECEIVER_TX, cls, cmd, args, len, out);
-    else {
+    if (dev && dev->hasReceiver) {
+        ok = exchangeStatus(active, RECEIVER_TX, cls, cmd, args, len, out, &status);
+        lastStatus = status;
+    } else {
         if (out) memset(out, 0, ARG_BYTES);
         lastStatus = 0;
     }
     LeaveCriticalSection(&guard);
+    if (outStatus) *outStatus = status;
     return ok;
+}
+
+int receiverCommand(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]) {
+    return receiverCommandStatus(cls, cmd, args, len, out, NULL);
 }
 
 static int version(int isReceiver, BYTE *out) {
@@ -593,6 +649,8 @@ static int version(int isReceiver, BYTE *out) {
             if (out) { out[2] = 0; out[79] = 0; }
             ok = 1;
         }
+    } else {
+        lastStatus = 0;
     }
     LeaveCriticalSection(&guard);
     return ok;

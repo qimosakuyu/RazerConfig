@@ -62,7 +62,7 @@ static void curveNodesFromTable(const float tbl[CURVE_POINTS], float nodes[CURVE
 }
 
 static int customCurveAvailable(void) {
-    return online && state.customCurveOK;
+    return isDeviceEditable() && state.customCurveOK;
 }
 
 static float curvePresetAt(int mode, int x) {
@@ -129,7 +129,8 @@ static void redrawCurveCanvas(void) {
 
 static void syncCurveControlsForMode(void) {
     int m = currentCurveMode();
-    int canEditThresh = online && state.threshOK[m];
+    int hasThresh = online && state.threshOK[m];
+    int canEditThresh = isDeviceEditable() && state.threshOK[m];
     int canEditCurve = (m == 3) && customCurveAvailable();
     if (!canEditCurve && curveDragNode >= 0) {
         curveDragNode = -1;
@@ -138,7 +139,7 @@ static void syncCurveControlsForMode(void) {
     rendering = 1;
     EnableWindow(ui(218), canEditThresh);
     EnableWindow(ui(219), canEditCurve);
-    if (canEditThresh) integerText(218, pendingThresh[m]);
+    if (hasThresh) integerText(218, pendingThresh[m]);
     else SetWindowTextW(ui(218), L"");
     rendering = 0;
     redrawCurveCanvas();
@@ -198,7 +199,7 @@ static LRESULT CALLBACK curveCanvasProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) 
         HDC dc = BeginPaint(w, &ps);
         RECT cl, pr;
         int m = currentCurveMode(), th = (m >= 0 && m <= 3 && state.threshOK[m]) ? pendingThresh[m] : 0;
-        int i, curveReady = (!online) || (state.hasDynSens && (m != 3 || customCurveAvailable()));
+        int i, curveReady = (!online) || (state.hasDynSens && (m != 3 || state.customCurveOK));
         HBRUSH bg = CreateSolidBrush(online ? RGB(252, 253, 255) : RGB(240, 240, 240));
         HPEN gridPen = CreatePen(PS_SOLID, 1, RGB(224, 229, 236));
         HPEN basePen = CreatePen(PS_DOT, 1, RGB(150, 160, 175));
@@ -275,8 +276,10 @@ static LRESULT CALLBACK curveCanvasProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) 
             } else if (curveDragNode >= 0) {
                 int y100 = (int)(pendingNodes[curveDragNode] * 100.0f + 0.5f);
                 formatArray(tip, L"v=%d  %d.%02dx", curveNodeX[curveDragNode], y100 / 100, y100 % 100);
-            } else if (m == 3 && online) {
-                lstrcpynW(tip, tr(L"Drag 5 nodes (0.25x-3.00x)", L"拖动 5 个控制点调节曲线"), 64);
+            } else if (m == 3) {
+                lstrcpynW(tip, (online && customCurveAvailable())
+                    ? tr(L"Drag 5 nodes (0.25x-3.00x)", L"拖动 5 个控制点调节曲线")
+                    : tr(L"Custom curve (read-only)", L"自定义曲线（只读）"), 64);
             } else {
                 lstrcpynW(tip, tr(L"Speed 0-249 (read-only preset)", L"速度 0-249（内置只读预设）"), 64);
             }

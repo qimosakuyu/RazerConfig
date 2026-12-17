@@ -30,7 +30,7 @@ typedef struct {
     int value[KEYS], valid[KEYS], stagesOK, mapOK[2], pid, fwOK, battery, rxOK, charge, rxConn;
     int rxSlots, rxSlotVerOK;
     int activeStage, activeStageOK, rateStored, rateStoredOK;
-    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
+    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     int threshOK[4], thresh[4], customCurveOK;
     float customCurve[CURVE_POINTS];
@@ -74,6 +74,10 @@ static int currentActiveStage(const Snapshot *s) {
     return s->table[1];
 }
 
+static int isDeviceEditable(void) {
+    return online && (offline || findKnownRazerDevice(state.pid) != NULL);
+}
+
 static const wchar_t *tr(const wchar_t *en, const wchar_t *cn) { return zh ? cn : en; }
 static void status(const wchar_t *s) { SetWindowTextW(ui(105), s); }
 static int choice(int id) { return (int)SendMessageW(ui(id), CB_GETCURSEL, 0, 0); }
@@ -106,8 +110,11 @@ static int needsSensorHook(int key) {
 
 static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *)) {
     int k;
-    for (k = 0; k < KEYS; k++)
+    for (k = 0; k < KEYS; k++) {
+        if (k == 14 && !s->hasReceiver) { s->valid[k] = 0; continue; }
+        if ((k == 8 || k == 9) && !s->isWireless && !s->hasBattery) { s->valid[k] = 0; continue; }
         s->valid[k] = (!needsSensorHook(k) || s->hook == 1) && reader(k, &s->value[k]);
+    }
 }
 
 static void applyDeviceCapsForPid(Snapshot *s, int pid) {
@@ -117,6 +124,7 @@ static void applyDeviceCapsForPid(Snapshot *s, int pid) {
     s->maxPollingHz = (dev && dev->maxPollingHz >= 125) ? dev->maxPollingHz : 8000;
     s->isWireless = dev ? dev->isWireless : 0;
     s->hasReceiver = dev ? dev->hasReceiver : 0;
+    s->hasBattery = dev ? dev->hasBattery : 0;
 }
 
 static int currentMaxDpi(void) {
@@ -137,7 +145,7 @@ static void readAll(Snapshot *s) {
         }
         return;
     }
-    if (s->isWireless) {
+    if (s->isWireless || s->hasBattery) {
         unsigned char args[4] = {0}, reply[80];
         if (command(7, 0x80, args, 2, reply)) s->battery = (reply[1] * 100 + 127) / 255;
         readCharging(&s->charge);
@@ -153,6 +161,7 @@ static void readAll(Snapshot *s) {
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
     s->hook = probeSensorHook();
+    s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting);
     if (s->valid[11]) {
         int m;
@@ -174,7 +183,7 @@ static int applySingleKey(int k) {
         if (job.before.valid[k] && (!readSetting(k, &current) || current != job.before.value[k])) return 0;
     } else if (!readSetting(k, &current)) {
         return 0;
-    } else if (current == job.desired[k] && k != 0 && k != 6 && k != 7 && k != 11) {
+    } else if (current == job.desired[k] && k != 0 && k != 1 && k != 6 && k != 7 && k != 11) {
         job.applied++; job.succeeded[k] = 1; return 1;
     } else if (current != job.before.value[k] && current != job.desired[k]) {
         job.stale = 1; return 0;
@@ -204,17 +213,34 @@ static DWORD WINAPI perform(void *arg) {
     int i, k;
     (void)arg;
     if (job.action == SCAN || job.action == OPEN_DEVICE) {
+        int firstSleepIdx = -1;
+        WCHAR firstSleepPath[512] = L"";
         disconnectDevice(); job.selected = -1;
         if (job.action == SCAN) job.count = discover();
         for (i = 0; i < job.count; i++) {
             if (job.wanted[0] && wcscmp(devicePaths[i], job.wanted)) continue;
-            if (!job.wanted[0] && job.count != 1) break;
-            if (bindDevice(i)) { job.selected = i; break; }
+            if (bindDevice(i)) {
+                if (!job.wanted[0] && !activeMouseOnline()) {
+                    if (firstSleepIdx < 0) {
+                        firstSleepIdx = i;
+                        lstrcpynW(firstSleepPath, devicePaths[i], 512);
+                    }
+                    disconnectDevice();
+                    continue;
+                }
+                job.selected = i;
+                break;
+            }
             if (lookupRazerDevice(discoveredPid(i))->isWireless) {
                 job.wirelessNoReply = 1;
-                lstrcpynW(job.wanted, devicePaths[i], 512);
+                if (!firstSleepPath[0]) lstrcpynW(firstSleepPath, devicePaths[i], 512);
             }
         }
+        if (job.selected < 0 && !job.wanted[0] && firstSleepIdx >= 0 && bindDevice(firstSleepIdx)) {
+            job.selected = firstSleepIdx;
+        }
+        if (job.selected < 0 && !job.wanted[0] && firstSleepPath[0])
+            lstrcpynW(job.wanted, firstSleepPath, 512);
         if (job.selected >= 0) {
             readAll(&job.after);
             if (job.after.fwOK && job.needReadMapping &&
@@ -222,7 +248,11 @@ static DWORD WINAPI perform(void *arg) {
                 int cnt0 = 0, cnt1 = 0;
                 job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
                 job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
-                job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+                if (job.after.mapOK[0] && job.after.mapOK[1] && cnt0 != cnt1) {
+                    job.after.mapOK[0] = 0; job.after.mapOK[1] = 0; job.after.mapCount = 0;
+                } else {
+                    job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+                }
             }
             job.wirelessNoReply = !job.after.fwOK && lookupRazerDevice(discoveredPid(job.selected))->isWireless;
         }
@@ -277,8 +307,10 @@ static DWORD WINAPI perform(void *arg) {
             }
         }
         if (job.copyMap && !job.failed) {
-            int l = job.layer, t = job.targetRow, d = job.sourceRow;
-            if (copyAssignment(l, job.before.ids[l][t], job.before.ids[l][d],
+            int l = job.layer, t = job.targetRow, d = job.sourceRow, count = job.before.mapCount;
+            if (l >= 0 && l <= 1 && count > 0 && count <= MAX_MAP_BUTTONS &&
+                t >= 0 && t < count && d >= 0 && d < count && t != d &&
+                copyAssignment(l, job.before.ids[l][t], job.before.ids[l][d],
                                job.before.records[l][t], job.before.records[l][d])) {
                 job.applied++; job.mapSucceeded = 1;
             } else {
@@ -306,7 +338,7 @@ static void inputsChanged(void) {
     if (state.isWireless && state.hasPollingV2Stored && state.valid[0] &&
         ratePersistPending && (!state.rateStoredOK || state.rateStored != ratePersistTarget))
         dirty = 1;
-    EnableWindow(ui(106), dirty && online && !busy);
+    EnableWindow(ui(106), dirty && isDeviceEditable() && !busy);
 }
 
 static void clearChanges(void) {
@@ -398,7 +430,7 @@ static void maps(void) {
     int i, l = choice(510) == 1, j, count = state.mapCount; wchar_t s[160];
     SendMessageW(ui(511), LB_RESETCONTENT, 0, 0);
     SendMessageW(ui(513), CB_RESETCONTENT, 0, 0);
-    EnableWindow(ui(513), online && state.mapOK[l] && count > 0);
+    EnableWindow(ui(513), isDeviceEditable() && state.mapOK[0] && state.mapOK[1] && count > 0);
     if (!state.mapOK[l] || count <= 0) {
         SendMessageW(ui(511), LB_ADDSTRING, 0, (LPARAM)tr(L"Read both layers to compare assignments.", L"读取两层后可比较各按键的配置。"));
         return;
@@ -429,10 +461,11 @@ static void setStageCount(int count) {
     if (pendingActive > count) pendingActive = count;
     activeDirty = state.hasDpiStages && (pendingActive != curActive);
     for (i = 0; i < 5; i++) {
-        int enabled = online && state.stagesOK && i < count;
+        int activeStage = state.stagesOK && i < count;
+        int enabled = isDeviceEditable() && activeStage;
         int radioEnabled = enabled && state.hasDpiStages;
         EnableWindow(ui(300 + i), radioEnabled);
-        SendMessageW(ui(300 + i), BM_SETCHECK, enabled && pendingActive == i + 1, 0);
+        SendMessageW(ui(300 + i), BM_SETCHECK, activeStage && pendingActive == i + 1, 0);
         for (j = 0; j < 2; j++) {
             EnableWindow(ui(420 + 10 * j + i), enabled);
             EnableWindow(ui(400 + 10 * j + i), enabled);
@@ -452,6 +485,7 @@ static void render(void) {
     int i, j, selected = -1, capHz;
     int maxDpi = currentMaxDpi();
     int curActive = currentActiveStage(&state);
+    int editable = isDeviceEditable();
     rendering = 1;
     SendMessageW(ui(101), CB_RESETCONTENT, 0, 0);
     for (i = 0; i < deviceCount; i++) {
@@ -468,8 +502,9 @@ static void render(void) {
         else
             formatArray(s, L"%ls  •  %u.%u  •  %ls", model, state.fw[0], state.fw[1],
                         state.isWireless ? tr(L"Wireless", L"无线") : tr(L"Wired", L"有线"));
+        if (!editable) lstrcatW(s, tr(L"  •  Read-only", L"  •  只读"));
     } else lstrcpyW(s, L"—");
-    if (online && state.isWireless && state.battery >= 0) {
+    if (online && state.battery >= 0) {
         wchar_t detail[70];
         if (state.charge == 1)
             formatArray(detail, tr(L"  •  %d%% (Charging)", L"  •  %d%%（充电中）"), state.battery);
@@ -520,15 +555,22 @@ static void render(void) {
         SendMessageW(ui(200), CB_SETITEMDATA, j, r);
         if (state.valid[0] && r == state.value[0]) choose(200, j);
     }
+    {
+        const wchar_t *sym[] = {L"Low", L"Medium", L"High", L"Asymmetric"};
+        const wchar_t *symZH[] = {L"低", L"中", L"高", L"非对称"};
+        int lodItems = (!online || state.hasAsymLod || (state.valid[1] && state.value[1] == 3)) ? 4 : 3;
+        SendMessageW(ui(201), CB_RESETCONTENT, 0, 0);
+        for (i = 0; i < lodItems; i++) item(201, zh ? symZH[i] : sym[i]);
+    }
     for (i = 0; i < KEYS; i++) {
         int id = keyToId(i);
-        EnableWindow(ui(id), online && state.valid[i]);
+        EnableWindow(ui(id), editable && state.valid[i]);
         if (!i) continue;
         if (i == 7 || i == 8 || i == 9) {
             if (state.valid[i]) integerText(id, state.value[i]);
             else SetWindowTextW(ui(id), L"");
         } else if (i == 10) {
-            EnableWindow(ui(211), online && state.valid[i]);
+            EnableWindow(ui(211), editable && state.valid[i]);
             if (state.valid[i]) { integerText(210, state.value[i] >> 8); integerText(211, state.value[i] & 255); }
             else { SetWindowTextW(ui(210), L""); SetWindowTextW(ui(211), L""); }
         } else if (i == 2) {
@@ -539,15 +581,16 @@ static void render(void) {
             choose(id, state.valid[i] ? state.value[i] : -1);
         }
     }
-    if (online && state.valid[1] && choice(201) == 3) { EnableWindow(ui(210), 1); EnableWindow(ui(211), 1); }
+    if (editable && state.valid[1] && state.hasAsymLod && choice(201) == 3) { EnableWindow(ui(210), 1); EnableWindow(ui(211), 1); }
     else { EnableWindow(ui(210), 0); EnableWindow(ui(211), 0); }
     pendingActive = curActive;
-    EnableWindow(ui(215), online && state.stagesOK && state.hasDpiStages);
+    EnableWindow(ui(215), editable && state.stagesOK && state.hasDpiStages);
     setStageCount(state.stagesOK ? (state.hasDpiStages ? state.table[2] : 1) : 0);
     for (i = 0; i < 5; i++) {
-        int enabled = online && state.stagesOK && i < (state.hasDpiStages ? state.table[2] : 1);
+        int activeStage = state.stagesOK && i < (state.hasDpiStages ? state.table[2] : 1);
+        int enabled = editable && activeStage;
         EnableWindow(ui(300 + i), enabled && state.hasDpiStages);
-        SendMessageW(ui(300 + i), BM_SETCHECK, enabled && curActive == i + 1, 0);
+        SendMessageW(ui(300 + i), BM_SETCHECK, activeStage && curActive == i + 1, 0);
         for (j = 0; j < 2; j++) {
             int edit = 420 + 10 * j + i, slider = 400 + 10 * j + i;
             EnableWindow(ui(edit), enabled); EnableWindow(ui(slider), enabled);
@@ -568,7 +611,7 @@ static void render(void) {
         curveNodesFromTable(pendingCurve, pendingNodes);
     }
     maps();
-    EnableWindow(ui(512), online); EnableWindow(ui(108), online); EnableWindow(ui(109), online);
+    EnableWindow(ui(512), online); EnableWindow(ui(108), online); EnableWindow(ui(109), editable);
     rendering = 0;
     syncCurveControlsForMode();
     inputsChanged();
