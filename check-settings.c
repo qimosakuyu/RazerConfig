@@ -78,6 +78,9 @@ int receiverCommand(int cls, int cmd, B *a, int n, B out[80]) {
     return receiverCommandStatus(cls, cmd, a, n, out, NULL);
 }
 
+static B mockFsFlags = 0x13, mockFsMargin = 18, mockFsSpan = 6, mockFsLastReqFlags = 0;
+static int mockFsResetCnt = 0, mockFsBadReply = 0;
+
 int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
     int i, k, p, ok = 0, st = 5;
     const RazerDeviceInfo *dev = lookupRazerDevice(pid);
@@ -85,6 +88,45 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
     if (cls == 11 && cmd == 11 && n == 4 && a[2] == 0 && a[3] == 0) mockLodWroteZeroZero = 1;
     if (cmd == badCmd) { st = 4; goto done; }
     if (n < 1 || n > 80) { st = 5; goto done; }
+    if (cls == 11 && cmd == 0x86 && n == 6 && a[0] == 0x10) {
+        if (mockNoHook) { st = 5; goto done; }
+        ++writes;
+        mockFsLastReqFlags = a[1];
+        mockFsFlags = (B)((mockFsFlags & (B)~(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | FS_FLAG_FAULT_LATCH)) |
+                          (a[1] & (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K)));
+        if (a[1] & 0x08U) mockFsFlags &= (B)~0x20U;
+        mockFsMargin = a[2];
+        mockFsSpan = a[5];
+        st = 2; ok = 1;
+        out[0] = 0xAA;
+        out[1] = mockFsBadReply ? (B)(mockFsFlags ^ FS_FLAG_ENABLE) : mockFsFlags;
+        out[2] = mockFsMargin;
+        out[3] = 40;
+        out[4] = 50;
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 25 && a[0] == 0x11) {
+        if (mockNoHook) { st = 5; goto done; }
+        st = 2; ok = 1;
+        out[0] = 0xAA; out[1] = mockFsFlags; out[2] = mockFsMargin; out[3] = 12;
+        out[4] = 40; out[5] = 41;
+        out[6] = 0xF4; out[7] = 0xFF;
+        out[8] = 44; out[9] = 1;
+        out[10] = 0; out[11] = 2;
+        out[12] = 2; out[13] = 1;
+        out[14] = 244; out[15] = 1;
+        out[16] = 226; out[17] = 1;
+        out[18] = 243; out[19] = 1;
+        out[20] = 40; out[21] = 50; out[22] = 2; out[23] = mockFsSpan; out[24] = 0x08;
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 4 && a[0] == 0x12) {
+        if (mockNoHook) { st = 5; goto done; }
+        ++writes; ++mockFsResetCnt;
+        st = 2; ok = 1;
+        out[0] = 0xAA;
+        goto done;
+    }
     if (cls == 11 && cmd == 0x86 && n == 4) {
         if (mockNoHook) { st = 5; goto done; }
         if (a[1] >= 32 || a[2] >= 128) { st = 5; goto done; }
@@ -784,6 +826,24 @@ int main(void) {
     CHECK(!writeFrameSyncConfig(-1, 18, 10, 1) && !writeFrameSyncConfig(3, 18, 10, 1));
     CHECK(!writeFrameSyncConfig(1, 5, 10, 1) && !writeFrameSyncConfig(1, 61, 10, 1));
     CHECK(!writeFrameSyncConfig(1, 18, 0, 1) && !writeFrameSyncConfig(1, 18, 21, 1));
+    {
+        FrameSyncInfo fs;
+        mockNoHook = 0; mockFsBadReply = 0; mockFsResetCnt = 0;
+        CHECK(readFrameSync(&fs) && fs.supported == 1 && fs.lastErrUs == -12 &&
+              fs.p2pErrUs == 300 && fs.adjustCnt == 512 && fs.faultTotal == 258 &&
+              fs.slotUs == 500 && fs.lastEdgeUs == 482 && fs.lastReadUs == 499 &&
+              fs.pNom == 40 && fs.ftUs == 50 && fs.activeRate == 2 && fs.activeMode == 0x08 &&
+              frameSyncIsD2Mode(fs.activeMode));
+        CHECK(writeFrameSyncConfig(1, 18, 6, 0) && (mockFsLastReqFlags & (FS_FLAG_ENABLE | 0x08U)) == (FS_FLAG_ENABLE | 0x08U));
+        CHECK(writeFrameSyncConfig(2, 22, 8, 1) && (mockFsLastReqFlags & (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | 0x08U | 0x04U)) == (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | 0x08U | 0x04U));
+        CHECK(writeFrameSyncConfig(0, 18, 6, 0) && (mockFsLastReqFlags & (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K)) == 0);
+        mockFsBadReply = 1;
+        CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
+        mockFsBadReply = 0;
+        CHECK(resetFrameSyncTelemetry() && mockFsResetCnt == 1);
+    }
+    pid = 0x00E5;
+    CHECK(!writeFrameSyncConfig(1, 18, 6, 0) && !resetFrameSyncTelemetry());
     pid = 0x00FF;
     CHECK(!writeFrameSyncConfig(1, 18, 10, 1) && !resetFrameSyncTelemetry());
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);

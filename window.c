@@ -72,7 +72,7 @@ static void fakeDevice(void) {
     state.mapOK[0] = state.mapOK[1] = 1;
     state.fs.supported = 1; state.fs.flags = FS_FLAG_ENABLE | FS_FLAG_LOCKED | FS_FLAG_HW_ARMED;
     state.fs.targetMargin = 18; state.fs.lockStreak = 16; state.fs.curP = 40; state.fs.wantP = 40;
-    state.fs.pNom = 40; state.fs.ftUs = 50; state.fs.activeRate = 2; state.fs.pSpan = 10; state.fs.activeMode = 0x09;
+    state.fs.pNom = 40; state.fs.ftUs = 50; state.fs.activeRate = 2; state.fs.pSpan = 6; state.fs.activeMode = 0x09;
     state.fs.lastErrUs = -1; state.fs.p2pErrUs = 3; state.fs.adjustCnt = 12;
     state.fs.slotUs = 250; state.fs.lastEdgeUs = 64; state.fs.lastReadUs = 90;
 }
@@ -1036,6 +1036,38 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
             int i;
             for (i = 0; i < 5; i++) { showPage(i); if ((int)SendMessageW(ui(100), TABGET, 0, 0) != i) return 10 + i; }
             if (!ui(600) || !ui(601) || !ui(602) || !ui(603) || !ui(604) || !ui(605) || !ui(606) || !ui(607)) return 19;
+            /* Verify Tab 5 (Frame Sync) containment, non-overlap, gating & preview controls */
+            {
+                RECT tr, r4, r5, r6, r7;
+                FrameSyncInfo savedFs = state.fs;
+                int savedPid = state.pid;
+                showPage(4);
+                GetWindowRect(ui(100), &tr);
+                GetWindowRect(ui(604), &r4); GetWindowRect(ui(605), &r5);
+                GetWindowRect(ui(606), &r6); GetWindowRect(ui(607), &r7);
+                if (r4.right >= r5.left || r5.right >= r6.left || r4.bottom >= r7.top || r7.bottom > tr.bottom || r7.right > tr.right) return 86;
+                /* Supported=0 locks controls 601..606 */
+                state.fs.supported = 0; renderFrameSync();
+                if (IsWindowEnabled(ui(601)) || IsWindowEnabled(ui(604)) || IsWindowEnabled(ui(606))) return 87;
+                /* Unknown PID read-only locks write controls 601..605 */
+                state.fs = savedFs; offline = 0; state.pid = 0x00FF; renderFrameSync();
+                if (IsWindowEnabled(ui(601)) || IsWindowEnabled(ui(604)) || IsWindowEnabled(ui(605))) return 88;
+                /* Supported=1 + known PID enables controls & validates handleControl(604/605/606) */
+                offline = 1; state.pid = savedPid; state.fs = savedFs; renderFrameSync();
+                if (!IsWindowEnabled(ui(601)) || !IsWindowEnabled(ui(604)) || !IsWindowEnabled(ui(606))) return 89;
+                /* Out-of-range margin (5) rejected cleanly without modifying state */
+                integerText(602, 5); handleControl(604, BN_CLICKED);
+                if (state.fs.targetMargin == 5) return 90;
+                /* Valid apply updates state.fs in offline preview */
+                choose(601, 2); integerText(602, 22); integerText(603, 8);
+                handleControl(604, BN_CLICKED);
+                if (!(state.fs.flags & FS_FLAG_ENABLE) || !(state.fs.flags & FS_FLAG_ALLOW_8K) || state.fs.targetMargin != 22 || state.fs.pSpan != 8) return 91;
+                handleControl(605, BN_CLICKED);
+                if (state.fs.adjustCnt != 0 || state.fs.faultTotal != 0) return 92;
+                handleControl(606, BN_CLICKED);
+                state.fs = savedFs; state.pid = savedPid; renderFrameSync();
+                showPage(0);
+            }
             for (i = 0; i < 5; i++) if (!ui(400 + i) || !ui(430 + i)) return 20;
         }
         {

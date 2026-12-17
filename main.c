@@ -272,19 +272,41 @@ static DWORD WINAPI perform(void *arg) {
         job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
         job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
     } else if (job.action == FS_APPLY) {
+        FrameSyncInfo tmp;
         job.after = job.before;
         job.fsOk = writeFrameSyncConfig(job.fsMode, job.fsMargin, job.fsSpan, job.fsResetFault);
-        if (job.fsOk) readFrameSync(&job.after.fs);
+        if (job.fsOk) {
+            if (readFrameSync(&tmp)) job.after.fs = tmp;
+            else {
+                job.fsOk = 0;
+                if (lastCommandStatus() == 5) job.after.fs.supported = 0;
+            }
+        }
     } else if (job.action == FS_RESET) {
+        FrameSyncInfo tmp;
+        int faultLatched = (job.before.fs.flags & FS_FLAG_FAULT_LATCH) != 0;
         job.after = job.before;
-        if (job.before.fs.flags & FS_FLAG_FAULT_LATCH)
+        if (readFrameSync(&tmp)) {
+            job.after.fs = tmp;
+            faultLatched = (tmp.flags & FS_FLAG_FAULT_LATCH) != 0;
+        }
+        if (faultLatched)
             job.fsOk = writeFrameSyncConfig(0, job.fsMargin, job.fsSpan, 1) && resetFrameSyncTelemetry();
         else
             job.fsOk = resetFrameSyncTelemetry();
-        readFrameSync(&job.after.fs);
+        if (job.fsOk) {
+            if (readFrameSync(&tmp)) job.after.fs = tmp;
+            else {
+                job.fsOk = 0;
+                if (lastCommandStatus() == 5) job.after.fs.supported = 0;
+            }
+        }
     } else if (job.action == FS_REFRESH) {
+        FrameSyncInfo tmp;
         job.after = job.before;
-        job.fsOk = readFrameSync(&job.after.fs);
+        job.fsOk = readFrameSync(&tmp);
+        if (job.fsOk) job.after.fs = tmp;
+        else if (lastCommandStatus() == 5) job.after.fs.supported = 0;
     } else {
         job.modeChanged = 0;
         /* Phase 1: DPI stages & native settings (which may reload sensor mode tables). */
@@ -518,7 +540,7 @@ static void renderFrameSync(void) {
             modeSel = (state.fs.flags & FS_FLAG_ALLOW_8K) ? 2 : 1;
         choose(601, modeSel);
         integerText(602, state.fs.targetMargin >= 6 && state.fs.targetMargin <= 60 ? state.fs.targetMargin : 18);
-        integerText(603, state.fs.pSpan >= 1 && state.fs.pSpan <= 20 ? state.fs.pSpan : 10);
+        integerText(603, state.fs.pSpan >= 1 && state.fs.pSpan <= 20 ? state.fs.pSpan : 6);
         SetWindowTextW(ui(600), canWrite
             ? tr(L"v1.17.00 Frame Sync detected. Cold boot defaults OFF; zero runtime Flash writes.",
                  L"已检测到 v1.17.00 硬件帧同步固件。冷启动默认关闭，全程零 Flash 写入，关闭即恢复原厂周期。")
@@ -527,8 +549,14 @@ static void renderFrameSync(void) {
         {
             const wchar_t *stTxt;
             const wchar_t *rateTxt;
-            const wchar_t *divTxt = (state.fs.activeMode != 0xFF && frameSyncIsD2Mode(state.fs.activeMode))
-                ? L"D=2 (2.50us/step)" : L"D=1 (1.25us/step)";
+            wchar_t modeBuf[32], curBuf[12];
+            const wchar_t *divTxt = (state.fs.activeMode == 0xFF)
+                ? tr(L"Inactive", L"未激活")
+                : (frameSyncIsD2Mode(state.fs.activeMode) ? L"D=2 (2.50us/step)" : L"D=1 (1.25us/step)");
+            if (state.fs.activeMode == 0xFF) formatArray(modeBuf, L"- (%ls)", divTxt);
+            else formatArray(modeBuf, L"0x%02X (%ls)", (unsigned)state.fs.activeMode, divTxt);
+            if (state.fs.curP == 0xFF) copyWide(curBuf, 12, L"-");
+            else formatArray(curBuf, L"%u", (unsigned)state.fs.curP);
             if (state.fs.flags & FS_FLAG_FAULT_LATCH) stTxt = tr(L"FAULT LATCH (reset required)", L"故障锁存（需清零恢复）");
             else if (!(state.fs.flags & FS_FLAG_ENABLE)) stTxt = tr(L"OFF (stock sensor timing)", L"关闭（原厂传感器周期）");
             else if (state.fs.flags & FS_FLAG_IDLE_HOLD) stTxt = tr(L"IDLE HOLD (integrator frozen)", L"静置保持（积分器冻结）");
@@ -543,18 +571,18 @@ static void renderFrameSync(void) {
             }
             formatArray(tel,
                 tr(L"State: %ls   |   HW Armed: %ls   |   Streak: %u\n"
-                   L"Rate: %ls   |   Mode: 0x%02X (%ls)\n"
-                   L"Period P: cur=%u  want=%u  nom=%u  ft=%uus  span=%u\n"
+                   L"Rate: %ls   |   Mode: %ls\n"
+                   L"Period P: cur=%ls  want=%u  nom=%u  ft=%uus  span=%u\n"
                    L"Phase Error: last=%+dus   p2p=%uus   adjusts=%u   faults=%u\n"
                    L"Timing: slot=%uus   edge=%uus   read=%uus",
                    L"状态：%ls   |   硬件捕获：%ls   |   连锁：%u\n"
-                   L"回报率：%ls   |   模式表：0x%02X (%ls)\n"
-                   L"周期 P：当前=%u  目标=%u  标称=%u  帧期=%uus  窗口=%u\n"
+                   L"回报率：%ls   |   模式表：%ls\n"
+                   L"周期 P：当前=%ls  目标=%u  标称=%u  帧期=%uus  窗口=%u\n"
                    L"相位误差：当前=%+dus   峰峰=%uus   调节=%u   故障=%u\n"
                    L"时序：宏槽=%uus   边沿=%uus   读数=%uus"),
                 stTxt, (state.fs.flags & FS_FLAG_HW_ARMED) ? L"ON" : L"OFF", (unsigned)state.fs.lockStreak,
-                rateTxt, (unsigned)state.fs.activeMode, divTxt,
-                (unsigned)state.fs.curP, (unsigned)state.fs.wantP, (unsigned)state.fs.pNom,
+                rateTxt, modeBuf,
+                curBuf, (unsigned)state.fs.wantP, (unsigned)state.fs.pNom,
                 (unsigned)state.fs.ftUs, (unsigned)state.fs.pSpan,
                 state.fs.lastErrUs, state.fs.p2pErrUs, state.fs.adjustCnt, state.fs.faultTotal,
                 state.fs.slotUs, state.fs.lastEdgeUs, state.fs.lastReadUs);
@@ -563,7 +591,7 @@ static void renderFrameSync(void) {
     } else {
         choose(601, 0);
         SetWindowTextW(ui(602), L"18");
-        SetWindowTextW(ui(603), L"10");
+        SetWindowTextW(ui(603), L"6");
         SetWindowTextW(ui(600), tr(
             L"Frame Sync unavailable (requires Viper V3 Pro v1.17.00-r3b+ firmware). Controls locked.",
             L"当前固件不支持硬件帧同步（需要 Viper V3 Pro v1.17.00-r3b 及以上固件），控件已只读锁定。"));
