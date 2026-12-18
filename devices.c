@@ -13,9 +13,9 @@
 #define C_U_HP_SPI (DEV_BATTERY | DEV_HYPERPOLLING | DEV_SPI_ALLOW)
 #define C_RX_8K    (C_W_HP_LED | DEV_RX_POLLING_PROXY | DEV_SPI_ALLOW)
 
-/* Active Razer gaming mouse PIDs verified against OpenRazer & official specs.
+/* Connection-specific limits and evidence gaps: see POLLING_AUDIT.md.
    Columns: pid, name, defaultTx, pollingProto, maxDpi, maxPollingHz, caps.
-   Stock 1K wireless dongles (e.g. 0x00DF/0x00B7/0x00C3/0x00A6/0x00B8/0x00C5/0x00AB/0x00CD/0x00D7/0x00B0/0x00DB/0x00A8)
+   Stock 1K wireless dongles (e.g. 0x00DF/0x00B7/0x00A6/0x00B8/0x00C5/0x00AB/0x00CD/0x00D7/0x00B0/0x00DB/0x00A8)
    cap at 1000 Hz; 8000 Hz wireless requires the HyperPolling dongle (0x00B3), Mouse Dock Pro (0x00A4), or native 8K dongle.
    10 confirmed AA/AAA dry-cell PIDs carry DEV_DRY_CELL (skip 07:84 charging query).
    6 confirmed LED receivers/docks (0x00B3/0x00A4/0x00E6/0x00C1/0x00BF/0x009F) carry DEV_RX_LED.
@@ -46,7 +46,7 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00B6, L"DeathAdder V3 Pro USB",         0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },
     { 0x00B7, L"DeathAdder V3 Pro Wireless",    0x1F, POLL_AUTO,     30000, 1000, C_W_SPI },
     { 0x00C2, L"DeathAdder V3 Pro USB (Alt)",   0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },
-    { 0x00C3, L"DeathAdder V3 Pro Wireless (Alt)", 0x1F, POLL_AUTO,  30000, 1000, C_W_SPI },
+    { 0x00C3, L"DeathAdder V3 Pro HyperPolling", 0x1F, POLL_V2_ONLY, 30000, 8000, C_W_HP | DEV_SPI_ALLOW },
     { 0x00C4, L"DeathAdder V3 HyperSpeed USB",  0x1F, POLL_AUTO,     26000, 1000, C_U_BAT },
     { 0x00C5, L"DeathAdder V3 HyperSpeed",      0x1F, POLL_AUTO,     26000, 1000, C_W },
     { 0x0084, L"DeathAdder V2",                 0x1F, POLL_AUTO,     20000, 1000, 0 },
@@ -60,7 +60,9 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x0071, L"DeathAdder Essential White",    0x3F, POLL_AUTO,      6400, 1000, 0 },
     { 0x005C, L"DeathAdder Elite",              0x3F, POLL_AUTO,     16000, 1000, 0 },
 
-    /* Basilisk series */
+    /* Basilisk series. V4 Pro has different SET sequences over cable and radio. */
+    { 0x00E2, L"Basilisk V4 Pro USB",           0x1F, POLL_V2_ONLY, 50000, 8000, DEV_HYPERPOLLING | DEV_POLL_ONLY },
+    { 0x00E3, L"Basilisk V4 Pro Wireless",      0x1F, POLL_V2_ONLY, 50000, 8000, DEV_HYPERPOLLING | DEV_POLL_ONLY | DEV_WIRELESS },
     { 0x0099, L"Basilisk V3",                   0x1F, POLL_AUTO,     26000, 1000, 0 },
     { 0x00CB, L"Basilisk V3 35K",               0x1F, POLL_AUTO,     35000, 1000, DEV_SPI_ALLOW },
     { 0x00AA, L"Basilisk V3 Pro USB",           0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },

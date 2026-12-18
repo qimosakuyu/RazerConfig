@@ -296,6 +296,16 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
             return 0;
         }
     }
+    /* A polling-only model must not implicitly unlock every known-device SET.
+       Validate the copied packet, including the link-specific selector. */
+    if (!readOnly && devHasCap(findKnownRazerDevice(activePid), DEV_POLL_ONLY)) {
+        if (txid != MOUSE_TX || cls != 0 || cmd != 0x40 || len != 2 ||
+            (t[9] != 0 && !(activePid == 0x00E3 && t[9] == 1)) ||
+            !t[10] || t[10] > 64 || (t[10] & (t[10] - 1))) {
+            if (replyStatus) *replyStatus = 5;
+            return 0;
+        }
+    }
     /* Unknown VID 0x1532 PIDs default to strict READ-ONLY at transport layer. */
     if (!readOnly && !findKnownRazerDevice(activePid)) {
         if (replyStatus) *replyStatus = 5;

@@ -13,6 +13,7 @@
 #define DEV_RX_POLLING_PROXY (1u << 5) /* Standalone 8K receiver/dock (0x00B3/0x00A4) proxying 0xFF stored rate. */
 #define DEV_RX_LED           (1u << 6) /* Receiver/dock exposes configurable indicator or RGB LED (07:90/07:10). */
 #define DEV_BLUETOOTH        (1u << 7) /* Bluetooth-only PID (fixed 125 Hz, read-only polling). */
+#define DEV_POLL_ONLY        (1u << 9) /* Only verified polling SETs, no profile or other writes. */
 #define DEV_SPI_ALLOW        (1u << 8) /* Verified Focus Pro Gen-1/Gen-2 family allowed for raw SPI (0B:86). */
 
 /* Polling-rate protocol strategy (orthogonal to maxPollingHz). */

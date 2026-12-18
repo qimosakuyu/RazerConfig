@@ -8,7 +8,7 @@
 #include "transport.c"
 #include "settings.h"
 
-enum Kind { LEGACY, DUAL, PAIR, SAVE, FF_PAIR, FF_SAVE, BT125 };
+enum Kind { LEGACY, DUAL, SINGLE, PAIR, SAVE, FF_PAIR, FF_SAVE, BT125 };
 typedef struct { int pid, tx, dpi, hz; enum Kind kind; } Profile;
 static const Profile profiles[] = {
     {0x00E5, 0x1F, 50000, 8000, PAIR   }, /* Viper V4 Pro USB */
@@ -33,7 +33,7 @@ static const Profile profiles[] = {
     {0x00B6, 0x1F, 30000, 1000, DUAL   }, /* DeathAdder V3 Pro USB */
     {0x00B7, 0x1F, 30000, 1000, DUAL   }, /* DeathAdder V3 Pro Wireless */
     {0x00C2, 0x1F, 30000, 1000, DUAL   }, /* DeathAdder V3 Pro USB (Alt) */
-    {0x00C3, 0x1F, 30000, 1000, FF_SAVE}, /* DeathAdder V3 Pro Wireless (Alt) */
+    {0x00C3, 0x1F, 30000, 8000, FF_SAVE}, /* DeathAdder V3 Pro Wireless (Alt) */
     {0x00C4, 0x1F, 26000, 1000, DUAL   }, /* DeathAdder V3 HyperSpeed USB */
     {0x00C5, 0x1F, 26000, 1000, DUAL   }, /* DeathAdder V3 HyperSpeed */
     {0x0084, 0x1F, 20000, 1000, LEGACY }, /* DeathAdder V2 */
@@ -46,6 +46,8 @@ static const Profile profiles[] = {
     {0x006E, 0x3F,  6400, 1000, LEGACY }, /* DeathAdder Essential */
     {0x0071, 0x3F,  6400, 1000, LEGACY }, /* DeathAdder Essential White */
     {0x005C, 0x3F, 16000, 1000, LEGACY }, /* DeathAdder Elite */
+    {0x00E2, 0x1F, 50000, 8000, SINGLE }, /* Basilisk V4 Pro cable */
+    {0x00E3, 0x1F, 50000, 8000, PAIR   }, /* Basilisk V4 Pro dongle */
     {0x0099, 0x1F, 26000, 1000, DUAL   }, /* Basilisk V3 */
     {0x00CB, 0x1F, 35000, 1000, DUAL   }, /* Basilisk V3 35K */
     {0x00AA, 0x1F, 30000, 1000, DUAL   }, /* Basilisk V3 Pro USB */
@@ -98,6 +100,7 @@ static const Profile profiles[] = {
 };
 static const Profile *model;
 static BYTE packet[REPORT_BYTES], stages[38];
+static int loseCode=16;
 static int live, saved, endpoint, writes, bad, failures, steps, fault, requests;
 #define CHECK(x) do { if (!(x)) { \
     printf("FAIL PID=%04X line=%d %s endpoint=%d live=%d writes=%d bad=%d\n", \
@@ -133,6 +136,7 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
     } else if (!p[7] && k!=BT125) {
         switch(p[8]) {
         case 0x85:
+            if (model->hz>1000) goto invalid; /* no V2-only fallback */
             if (len!=1 || tx!=model->tx) goto invalid;
             if (k==LEGACY || k==DUAL) p[9]=(BYTE)(1000/endpoint);
             else p[1]=5;
@@ -145,6 +149,9 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
         case 0xc0:
             if (sel>1 || (len!=1 && len!=2)) goto invalid;
             if (k==LEGACY) { p[1]=5; break; }
+            if ((model->pid==0xe2 || model->pid==0xe3) && (len!=1 || sel!=0)) goto invalid;
+            if (fault==4) { p[9]=1; p[10]=8; break; }
+            if (fault==5) { p[1]=5; break; }
             if (!sel && tx!=model->tx) goto invalid;
             if (sel && k==FF_SAVE && tx!=secondTx) { p[10]=(BYTE)live; break; }
             if (sel && fault==2) { p[1]=5; break; }
@@ -158,8 +165,14 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
             if (sel) {
                 saved=code;
                 if (k!=DUAL && live==saved) endpoint=8000/code;
-                if (fault==1 && code==16) return FALSE; /* lost ACK after SET */
-            } else live=code;
+                if (fault==1 && code==loseCode) return FALSE; /* lost ACK after SET */
+            } else {
+                live=code;
+                if (k==SINGLE) {
+                    endpoint=8000/live;
+                    if (fault==1 && code==loseCode) return FALSE;
+                }
+            }
             break;
         default: goto invalid;
         }
@@ -184,6 +197,8 @@ static void runProfile(const Profile *f) {
     setup(f);
     CHECK(activeDev && activeDev->maxPollingHz==f->hz && activeDev->maxDpi==f->dpi &&
           activeDev->defaultTx==f->tx);
+    CHECK((f->hz>1000)==devHasCap(activeDev,DEV_HYPERPOLLING));
+    if (f->hz>1000) CHECK(activeDev->pollingProto==POLL_V2_ONLY);
     CHECK(readSetting(0,&rate) && rate==endpoint);
     CHECK(!writeSetting(0,333) && !writeSetting(0,f->hz*2) && !writes);
     if (f->kind==BT125) {
@@ -197,9 +212,33 @@ static void runProfile(const Profile *f) {
         w=writes;
         CHECK(writePollingChecked(rates[i],&baseline));
         CHECK(readSetting(0,&rate) && rate==rates[i] && endpoint==rate && !bad);
-        CHECK(writes-w==((f->kind==LEGACY || f->kind==DUAL)?1:2));
-        CHECK(writeSetting(0,rate) && writes-w==((f->kind==LEGACY || f->kind==DUAL)?1:2));
+        CHECK(writes-w==(f->kind<=SINGLE?1:2));
+        CHECK(writeSetting(0,rate) && writes-w==(f->kind<=SINGLE?1:2));
         steps++;
+    }
+    if (f->pid==0xe2 || f->pid==0xe3) {
+        BYTE args[4]={1,16,0,0},out[80];
+        int before=requests;
+        CHECK(devHasCap(activeDev,DEV_POLL_ONLY) && !devHasCap(activeDev,DEV_SPI_ALLOW));
+        CHECK(!command(4,6,args,4,out) && !command(0,5,args,1,out));
+        CHECK(!command(0x0b,0x86,args,4,out) && !receiverCommand(0,0x40,args,2,out));
+        if (f->pid==0xe2) CHECK(!command(0,0x40,args,2,out));
+        args[1]=3;
+        CHECK(!command(0,0x40,args,2,out) && before==requests);
+        for (int sel=0;sel<=2;sel++) for (int code=0;code<256;code++) {
+            args[0]=(BYTE)sel; args[1]=(BYTE)code;
+            if ((sel==0 || (sel==1 && f->pid==0xe3)) &&
+                code>0 && code<=64 && !(code&(code-1))) continue;
+            CHECK(!command(0,0x40,args,2,out) && before==requests);
+        }
+        setup(f); fault=4;
+        CHECK(!writeSetting(0,8000) && writes==0);
+        return;
+    }
+    if (f->pid==0xc3) {
+        setup(f); fault=5;
+        CHECK(!writeSetting(0,500) && writes==0 && !bad);
+        setup(f);
     }
     CHECK(readStages(old));
     memcpy(goal,old,38); w=writes;
@@ -235,6 +274,7 @@ static void denied(void) {
     activePid=0x009e; activeDev=findKnownRazerDevice(activePid); a[0]=1;
     CHECK(!receiverCommand(0,0x40,a,2,out) && !requests);
 }
+static void highMatrix(void);
 int main(void) {
     int count=0,passed=0;
     knownRazerDevices(&count);
@@ -249,7 +289,49 @@ int main(void) {
         if (before==failures) { passed++; printf("PASS PID=%04X cap=%d\n",f->pid,f->hz); }
     }
     denied();
+    highMatrix();
     printf("PID matrix: %d/%d profiles, %d rate transitions, %d failures (simulated HID)\n",
            passed,count,steps,failures);
     return failures!=0;
+}
+
+static int normal, restored, deniedHigh, wired;
+static void cross(const Profile *f, int from, int to, int lose) {
+    PollingState prev,now;
+    setup(f);
+    live=saved=8000/from;
+    endpoint=from;
+    CHECK(readPollingState(&prev) && prev.rate==from && prev.len==((f->pid==0xe2 || f->pid==0xe3)?1:2));
+    loseCode=8000/to;
+    fault=lose;
+    int result=writePollingChecked(to,&prev);
+    int expected=lose?from:to;
+    CHECK(result==!lose && !bad && writes==(lose?2:1)*(f->kind==SINGLE?1:2));
+    CHECK(readPollingState(&now) && now.rate==expected && endpoint==expected);
+    CHECK(live==8000/expected && (f->kind==SINGLE || saved==live) && (!prev.stored || now.stored==expected));
+    if (lose) restored++; else normal++;
+    if (f->pid==0x91 || f->pid==0xb2 || f->pid==0xbe || f->pid==0xe5 || f->pid==0xe2) wired++;
+}
+static void cap(const Profile *f, int target) {
+    setup(f);
+    CHECK(!writeSetting(0,target) && !writes && !bad);
+    deniedHigh++;
+}
+static void highMatrix(void) {
+    const int hz[]={125,250,500,1000,2000,4000,8000};
+    for (unsigned i=0;i<sizeof profiles/sizeof *profiles;i++) {
+        const Profile *f=profiles+i;
+        if (f->hz<2000) {
+            for (int j=4;j<7;j++) cap(f,hz[j]);
+            continue;
+        }
+        for (int a=0;a<7;a++) for (int b=0;b<7;b++) {
+            if (a==b || (a<4 && b<4)) continue;
+            cross(f,hz[a],hz[b],0);
+            cross(f,hz[a],hz[b],1);
+        }
+    }
+    printf("high-rate: normal=%d lost-ACK-restored=%d wired-total=%d cap-refused=%d failures=%d\n",
+           normal,restored,wired,deniedHigh,failures);
+    CHECK(normal==390 && restored==390 && wired==300 && deniedHigh==219);
 }

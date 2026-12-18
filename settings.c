@@ -405,7 +405,7 @@ static int readPollingV2Fixed(int selector, int reqLen, int *result, int *outSta
     } else {
         /* A stale [1, mask] belongs to the saved slot, not live 8000 Hz.
            Accept a lone mask or [0, mask], never two nonzero bytes. */
-        if (out[0] && out[1]) {
+        if (out[0] && (out[1] || devHasCap(findKnownRazerDevice(connectedPid()), DEV_POLL_ONLY))) {
             if (outStatus) *outStatus = -1;
             return 0;
         }
@@ -489,7 +489,8 @@ static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
 int readWirelessRateStored(int *rate)
 {
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    if (!rate || !connectedPid() || !devHasCap(dev, DEV_WIRELESS) || dev->pollingProto == POLL_BT_FIXED) return 0;
+    if (!rate || !connectedPid() || !devHasCap(dev, DEV_WIRELESS) || devHasCap(dev, DEV_POLL_ONLY) ||
+        dev->pollingProto == POLL_BT_FIXED) return 0;
     return readPollingStoredV2(rate, NULL, NULL);
 }
 
@@ -534,6 +535,7 @@ static int preferLegacyRate(int pid)
 static int pairedRateSet(int pid)
 {
     switch (pid) {
+    case 0x00E3: /* Basilisk V4 Pro dongle only; USB uses a single SET. */
     case 0x0091: case 0x009E: case 0x009F: case 0x00B2: case 0x00BE: case 0x00BF:
     case 0x00C1: case 0x00E5: case 0x00E6: return 1;
     default: return 0;
@@ -546,6 +548,12 @@ static int readRatePath(const RazerDeviceInfo *dev, int *rate, int *len)
 {
     int st = -1, first = preferLegacyRate(dev->pid);
     *len = 0;
+    if (devHasCap(dev, DEV_POLL_ONLY)) {
+        /* Basilisk V4 Pro: GET length 1, response [0, mask]. */
+        if (!readPollingV2Fixed(0, 1, rate, &st)) return 0;
+        *len = 1;
+        return 1;
+    }
     if (first) {
         if (readPollingLegacy(rate, &st)) return 1;
         if (!isFallbackStatus(st)) return 0;
@@ -565,7 +573,7 @@ int readPollingState(PollingState *p)
     dev = lookupRazerDevice(p->pid);
     if (dev->pollingProto == POLL_BT_FIXED) { p->rate = 125; return 1; }
     if (!readRatePath(dev, &p->rate, &p->len)) return 0;
-    if (p->len && devHasCap(dev, DEV_WIRELESS)) {
+    if (p->len && devHasCap(dev, DEV_WIRELESS) && !devHasCap(dev, DEV_POLL_ONLY)) {
         int st = -1;
         if (!readPollingStoredV2(&p->stored, &p->rx, &st) && !isFallbackStatus(st)) return 0;
     }

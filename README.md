@@ -2,19 +2,21 @@
 
 **Windows x64 · 公开正式版 v1.0.5** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.5) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
 
-### 回报率复测版 Polling RC3 · [下载 / Download v1.0.6-rc3](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.6-rc3)
+### 回报率复测版 Polling RC4 · [下载 / Download v1.0.6-rc4](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.6-rc4)
 
-**上面的 v1.0.5 下载不包含以下改动。** RC3 是预发布版，尚未在反馈问题的实体鼠标上复测。无需刷机。请确认窗口标题含 Polling RC3。
+**上面的 v1.0.5 下载不包含以下改动。** RC4 是预发布版，尚未在反馈问题的实体鼠标上复测。无需刷机。请确认窗口标题含 Polling RC4。
 
-- 覆盖驱动表内全部 84 个 PID 的离线模拟：83 个可调配置做回报率切换、模拟双档 DPI 和越界拒绝；0x0095 只测蓝牙回报率固定。测试配置是协议假设和能力表快照，不代表 84 台真机都支持这些命令。另测未知 PID 禁写。
-- 新增 Basilisk、Naga、Cobra、Orochi 等机型的经典协议优先路径，防止另一套接口回读成功却未改变出报。补齐 0x0091、0x009E 的第二条 V2 设置；0x00C3 使用接收器端确认存储值，不提升回报率上限。
-
+- [逐 PID 核查与官方资料](POLLING_AUDIT.md)：86 个驱动配置，区分 USB、普通接收器、高回报率接收器及蓝牙。配件最高 8K 不表示配对鼠标、原装接收器或有线模式也支持。
+- 0x00C3（DeathAdder V3 Pro 专用无线变体）从 1K 修正为最高 8K，仅 V2；0x00C2 有线和 0x00B7 普通接收器上限不变。
+- 新增 Basilisk V4 Pro 0x00E2（USB）及 0x00E3（2.4 GHz），均最高 8K，实验性**仅支持回报率**。接收器设置和真实出报仍需设备复测。未开放配置导入、DPI、映射或传感器寄存器写入。
+- 离线测试使用模拟 HID，不等于真机认证。86 个配置另做 390 次高档跨档、390 次丢确认恢复和 219 次高档越界拦截。0x0095 仅测蓝牙固定档。
+- 保留 RC3 的多机型经典协议优先路径及 0x0091、0x009E 的第二条 V2 设置。
 - 修正部分 1K 设备的协议选择，按已知机型区分两次设置与独立存储槽；0x00B3 和 0x00C3 在 V2 下的保存值由接收器确认，无法取得基线时不写入。兼容性参考 [OpenRazer 鼠标驱动](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c)，不代表厂商保证。
 - 下拉框可能是未应用的草稿。底部显示 PID、协议和设备报告的回报率；设备读回 500 Hz 不证明电脑实际收到了 500 Hz 的移动事件。写入失败后先刷新，核对当前值和存储值，不能假设已成功回滚。
 - 从可写目录运行 RazerConfig.exe --zh --poll-log 可选择记录诊断。默认不记录；启用后在当前工作目录新建 poll-*.txt，含计时、PID、回报率命令与回复、测速汇总，不记录光标坐标或序列号，不上传。
 - 记录原档位，选定同一只鼠标和同一种连接，分别在 1000、500 Hz 下应用并刷新。每次重新进入第三页「主机回报间隔」，开始测速后持续画圈约 5 秒，保持窗口在前台。比较稳定读数和间隔（约 1 ms 与 2 ms）。完成后按需恢复原档位。该测量反映 Windows 移动事件，不是 USB 总线测量。
 
-**Pre-release:** Polling RC3 is not the v1.0.5 release. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
+**Pre-release:** RC4 adds polling-only support for Basilisk V4 Pro USB / wireless and raises the DeathAdder V3 Pro 00C3 wireless ceiling to 8K. These updates are not in v1.0.5. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
 
 普通设置不需要刷机。帧同步不是所有鼠标的通用功能，仅在检测到兼容固件和设备时开放。此版本已做 Windows 离线回归，未用实体鼠标验证。8K 需单独开启。切换至帧同步会取消未应用的手动帧率选择，并显示已读取的预设值。
 
@@ -34,12 +36,12 @@ Stock settings do not require a firmware change. Frame Sync requires compatible 
 
 An offline, lightweight native Win32 x64 configuration utility for Razer gaming mice (`VID 0x1532`) with bilingual EN/ZH UI and a clean 5-tab layout (Basic, Advanced Sensor, Buttons, Button Mapping, Frame Sync). **Works out of the box on stock firmware**; automatically enables live sensor register controls on `0B:86` livehook firmware and unlocks the **Frame Sync** tab (`op=0x10/0x11/0x12`) with live telemetry on compatible firmware such as Viper V3 Pro `v1.17.00-r3c`.
 
-> **历史更新报告与支持设备总表**：详见 [UPDATE_REPORT.md](UPDATE_REPORT.md)（当前已收录 **84 个 PID / 57 款独立雷蛇鼠标 + 2 款独立 8K 接收器/底座**，含每款基础设置上限与能力门控明细）。
+> **当前回报率能力表**：[POLLING_AUDIT.md](POLLING_AUDIT.md)。[旧版测试记录](UPDATE_REPORT.md) 仅供历史对照。
 
 ## 支持特性 / Capabilities
 
 - **多机型自动识别与未知型号只读标灰 / Multi-device PID Table & Read-Only Unknown PIDs**：内置 Viper、DeathAdder、Basilisk、Cobra、Naga、Orochi、Pro Click 与 HyperPolling Wireless Dongle (`0x00B3`) 等常见实机 PID，准确区分原装 1K 无线接收器与原生 8K 设备、以及双模有线充电状态；未收录的 `VID 0x1532` 设备自动进入只读标灰模式（可查看与导出，传输层与界面层双重禁止写入）。
-- **TXID 自动探测与休眠隔离 / TXID Auto-Probe**：连接时按 `defaultTx -> 0x1F -> 0x3F` 探测鼠标通信通道（`00:81` / `00:87`），`RECEIVER_TX = 0xFF` 严格隔离给无线接收器命令；按 PnP 容器/父节点去重同一物理鼠标的多个 `MI_xx` 接口，并支持多设备共存时自动绑定首个响应设备。
+- **TXID 自动探测与休眠隔离 / TXID Auto-Probe**：连接时按 `defaultTx -> 0x1F -> 0x3F` 探测鼠标通信通道（`00:81` / `00:87`），`RECEIVER_TX = 0xFF` 不参与鼠标自动探测；除接收器外，仅 0x0091 允许指定格式的第二条回报率设置；按 PnP 容器/父节点去重同一物理鼠标的多个 `MI_xx` 接口，并支持多设备共存时自动绑定首个响应设备。
 - **协议自适应回退与回滚保护 / Protocol Fallbacks & Rollback**：
   - 回报率：根据设备型号选择传统协议或 V2。V2 专用设备不回退到旧式写入，已确认超时或 I/O 故障不会触发另一协议的盲写。未知机型和蓝牙固定档位不开放修改。
   - DPI：优先锁定 `04:86` 多档表（80B / 38B 自动探测并在写后沿用锁定长度回读，容忍非 V3P 鼠标归零或新档固件填充保留字），不支持时自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
