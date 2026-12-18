@@ -85,6 +85,39 @@ static LONG guardState;
 static HANDLE active = INVALID_HANDLE_VALUE;
 static int activePid, activeTx = MOUSE_TX, activeMouseOnlineFlag, lastStatus = ST_IO_ERROR, deviceCount;
 static const RazerDeviceInfo *activeDev;
+
+/* Opt-in, process-lifetime diagnostic. No serials, paths, cursor/button data
+   or other configuration requests. No extra device commands. */
+static HANDLE rateTrace = INVALID_HANDLE_VALUE;
+int startRateTrace(void) {
+    wchar_t file[80];
+    if (rateTrace != INVALID_HANDLE_VALUE) return 1;
+    swprintf(file, 80, L"poll-%lu-%lu.txt", (unsigned long)GetCurrentProcessId(), (unsigned long)GetTickCount());
+    rateTrace = CreateFileW(file, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    return rateTrace != INVALID_HANDLE_VALUE;
+}
+static void rateLine(const char *line) {
+    DWORD bytes;
+    if (rateTrace != INVALID_HANDLE_VALUE)
+        (void)WriteFile(rateTrace, line, (DWORD)strlen(line), &bytes, NULL);
+}
+void traceRateSample(int pid, int configured, int hz, int intervals) {
+    char line[128];
+    if (rateTrace == INVALID_HANDLE_VALUE) return;
+    snprintf(line, sizeof(line), "%lu PID=%04X config_Hz=%d host_Hz=%d intervals=%d\r\n",
+             (unsigned long)GetTickCount(), pid, configured, hz, intervals);
+    rateLine(line);
+}
+static void traceRateCommand(int tx, int cls, int cmd, const BYTE *args, int len,
+                             const BYTE *out, int ok, int status) {
+    char line[144];
+    if (rateTrace == INVALID_HANDLE_VALUE || cls || len < 1 || len > 2 ||
+        (cmd!=0xc0 && cmd!=0x40 && cmd!=0x85 && cmd!=5)) return;
+    snprintf(line, sizeof(line), "%lu PID=%04X tx=%02X cmd=%02X len=%d args=%02X:%02X status=%d ok=%d reply=%02X:%02X\r\n",
+             (unsigned long)GetTickCount(), activePid, tx, cmd, len, args && len>0 ? args[0]:0,
+             args && len==2 ? args[1]:0, status, ok, ok && out ? out[0]:0, ok && out && cmd==0xc0 ? out[1]:0);
+    rateLine(line);
+}
 static int discoveredPids[DEVICE_LIMIT];
 static int discoveredProbed[DEVICE_LIMIT];
 static wchar_t discoveredIdentities[DEVICE_LIMIT][128];
@@ -626,6 +659,7 @@ int commandStatus(int cls, int cmd, unsigned char *args, int len, unsigned char 
     enterTransport();
     tx = activeTx ? activeTx : MOUSE_TX;
     ok = exchangeStatus(active, tx, cls, cmd, args, len, out, &status);
+    traceRateCommand(tx, cls, cmd, args, len, out, ok, status);
     lastStatus = status;
     LeaveCriticalSection(&guard);
     if (outStatus) *outStatus = status;
@@ -643,6 +677,7 @@ int receiverCommandStatus(int cls, int cmd, unsigned char *args, int len, unsign
     dev = currentDeviceInfoUnlocked();
     if (devHasCap(dev, DEV_RECEIVER)) {
         ok = exchangeStatus(active, RECEIVER_TX, cls, cmd, args, len, out, &status);
+        traceRateCommand(RECEIVER_TX, cls, cmd, args, len, out, ok, status);
         lastStatus = status;
     } else {
         if (out) memset(out, 0, ARG_BYTES);

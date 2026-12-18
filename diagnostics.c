@@ -65,5 +65,8 @@ static void timingSummary(wchar_t *s,size_t capacity){
  }
  if(n<2||!total){copyWide(s,capacity,tr(L"Move the selected mouse continuously.",L"请连续移动所选鼠标。"));return;}
  qsort(sortedTimes,n,sizeof *sortedTimes,compareTime);
+ if (timing && n >= 20)
+     traceRateSample(state.pid, state.valid[0] ? state.value[0] : 0,
+                     (int)((double)n*frequency.QuadPart/total + 0.5), n);
  formatWide(s,capacity,L"%.0f Hz     n = %d\r\nP50  %.3f ms     P95  %.3f ms     P99  %.3f ms",(double)n*frequency.QuadPart/total,n,ms*sortedTimes[(n-1)/2],ms*sortedTimes[(n-1)*95/100],ms*sortedTimes[(n-1)*99/100]);
 }

@@ -11,6 +11,8 @@ int discover(void);
 int bindDevice(int index);
 int activeMouseOnline(void);
 int connectedPid(void);
+int startRateTrace(void);
+void traceRateSample(int pid, int configured, int hz, int intervals);
 int discoveredPid(int index);
 const RazerDeviceInfo *activeDeviceInfo(void);
 int lastCommandStatus(void);

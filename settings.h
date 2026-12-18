@@ -19,6 +19,11 @@ int writeStages(unsigned char previous[38], unsigned char desired[38]);
 int readActiveStage(int *stage);
 int writeActiveStage(int stage);
 int readWirelessRateStored(int *rate);
+typedef struct {
+    int pid, rate, len, stored, rx;
+} PollingState;
+int readPollingState(PollingState *state);
+int writePollingChecked(int value, const PollingState *baseline);
 int probePollingCapabilities(int *hasV2, int *hasV2Stored);
 int probeLodAsymSupported(void);
 int readCharging(int *charging);

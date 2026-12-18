@@ -403,7 +403,13 @@ static int readPollingV2Fixed(int selector, int reqLen, int *result, int *outSta
     if (reqLen == 2) {
         if (out[0] == selector) rate = decodePollingV2Code(out[1]);
     } else {
-        rate = (out[0] == 0) ? decodePollingV2Code(out[1]) : decodePollingV2Code(out[0]);
+        /* A stale [1, mask] belongs to the saved slot, not live 8000 Hz.
+           Accept a lone mask or [0, mask], never two nonzero bytes. */
+        if (out[0] && out[1]) {
+            if (outStatus) *outStatus = -1;
+            return 0;
+        }
+        rate = decodePollingV2Code(out[0] ? out[0] : out[1]);
     }
     if (rate) {
         *result = rate;
@@ -441,38 +447,40 @@ static int deviceAllowsSpi(void)
     return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW);
 }
 
+static int readStoredOn(int rx, int *rate, int *status)
+{
+    Byte args[2] = {1, 0}, out[80];
+    int st = -1;
+    if (!rx) return readPollingV2Fixed(1, 2, rate, status);
+    if (!receiverCommandStatus(0, 0xc0, args, 2, out, &st)) {
+        if (status) *status = st;
+        return 0;
+    }
+    if (status) *status = 2;
+    *rate = out[0] == 1 ? decodePollingV2Code(out[1]) : 0;
+    return *rate != 0;
+}
+
 static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
 {
-    int st1 = -1;
-    if (useRx) *useRx = 0;
-    if (rate) *rate = 0;
-    if (readPollingV2Ex(1, rate, NULL, &st1)) {
-        if (outStatus) *outStatus = 2;
-        return 1;
-    }
-    if (!isFallbackStatus(st1)) {
-        if (outStatus) *outStatus = st1;
-        return 0;
-    }
-    if (devHasCap(lookupRazerDevice(connectedPid()), DEV_RX_POLLING_PROXY)) {
-        Byte rq[2] = {1, 0}, out[80];
-        int rst = -1;
-        if (receiverCommandStatus(0, 0xc0, rq, 2, out, &rst)) {
-            int rRate = (out[0] == 1) ? decodePollingV2Code(out[1]) : 0;
-            if (rRate) {
-                if (useRx) *useRx = 1;
-                if (rate) *rate = rRate;
-                if (outStatus) *outStatus = 2;
-                return 1;
-            }
-            if (outStatus) *outStatus = 2;
+    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
+    /* The standalone HyperPolling receiver can mirror the live mouse
+       value on 1F. Its paired SET belongs on FF. Never infer a writable
+       FF path from a mouse reply or fall through an FF timeout. */
+    int rx = dev->pid == 0x00B3, st = -1;
+    if (!rate) return 0;
+    *rate = 0;
+    if (!readStoredOn(rx, rate, &st)) {
+        if (rx || !isFallbackStatus(st) || !devHasCap(dev, DEV_RX_POLLING_PROXY) ||
+            !readStoredOn(1, rate, &st)) {
+            if (outStatus) *outStatus = st;
             return 0;
         }
-        if (outStatus) *outStatus = rst;
-        return 0;
+        rx = 1;
     }
-    if (outStatus) *outStatus = st1;
-    return 0;
+    if (useRx) *useRx = rx;
+    if (outStatus) *outStatus = 2;
+    return 1;
 }
 
 int readWirelessRateStored(int *rate)
@@ -482,147 +490,163 @@ int readWirelessRateStored(int *rate)
     return readPollingStoredV2(rate, NULL, NULL);
 }
 
-int probePollingCapabilities(int *hasV2, int *hasV2Stored)
-{
-    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    int rate = 0, st = -1;
-    if (hasV2) *hasV2 = 0;
-    if (hasV2Stored) *hasV2Stored = 0;
-    if (!connectedPid()) return 0;
-    if (dev->pollingProto == POLL_BT_FIXED) return 1;
-    if (readPollingV2Ex(0, &rate, NULL, &st)) {
-        if (hasV2) *hasV2 = 1;
-        if (devHasCap(dev, DEV_WIRELESS)) {
-            int st1 = -1;
-            if (readPollingStoredV2(&rate, NULL, &st1)) {
-                if (hasV2Stored) *hasV2Stored = 1;
-            } else if (!isFallbackStatus(st1)) {
-                return 0;
-            }
-        }
-        return 1;
-    }
-    if (isFallbackStatus(st)) {
-        Byte a[1] = {0}, out[80];
-        if (commandStatus(0, 0x85, a, 1, out, NULL)) {
-            int code = out[0];
-            if (code == 1 || code == 2 || code == 4 || code == 8) return 1;
-        }
-    }
-    return 0;
-}
-
-static int readPollingLegacy(int *result)
+static int readPollingLegacy(int *result, int *status)
 {
     Byte a[1] = {0}, out[80];
     int code;
-    if (!result || !commandStatus(0, 0x85, a, 1, out, NULL)) return 0;
+    if (!result || !commandStatus(0, 0x85, a, 1, out, status)) return 0;
     code = out[0];
     if (code != 1 && code != 2 && code != 4 && code != 8) return 0;
     *result = 1000 / code;
     return 1;
 }
 
+/* Protocol order is model-specific, not a function of a responsive C0 alone.
+   Reference: OpenRazer driver/razermouse_driver.c, read/write poll_rate.
+   Use the documented 1K path first only for these known models. */
+static int preferLegacyRate(int pid)
+{
+    switch (pid) {
+    case 0x00A5: case 0x00A6: /* Viper V2 Pro */
+    case 0x00B6: case 0x00B7: case 0x00C2: /* DeathAdder V3 Pro, not C3 */
+    case 0x00C4: case 0x00C5: /* DeathAdder V3 HyperSpeed */
+    case 0x00B8: case 0x00C0: case 0x00DE: case 0x00DF: /* Viper 1K */
+        return 1;
+    default: return 0;
+    }
+}
+
+/* Some V2 firmwares require a second SET even though GET has no
+   independent slot 1. Never generalize this to other PIDs or to RX FF. */
+static int pairedRateSet(int pid)
+{
+    switch (pid) {
+    case 0x009F: case 0x00B2: case 0x00BE: case 0x00BF:
+    case 0x00C1: case 0x00E5: case 0x00E6: return 1;
+    default: return 0;
+    }
+}
+
+/* A positive request length identifies V2. Never fall back after an
+   ambiguous transport failure, or mix read and write protocols. */
+static int readRatePath(const RazerDeviceInfo *dev, int *rate, int *len)
+{
+    int st = -1, first = preferLegacyRate(dev->pid);
+    *len = 0;
+    if (first) {
+        if (readPollingLegacy(rate, &st)) return 1;
+        if (!isFallbackStatus(st)) return 0;
+    }
+    if (readPollingV2Ex(0, rate, len, &st)) return 1;
+    if (first || dev->pollingProto == POLL_V2_ONLY || !isFallbackStatus(st)) return 0;
+    return readPollingLegacy(rate, NULL);
+}
+
+int readPollingState(PollingState *p)
+{
+    const RazerDeviceInfo *dev;
+    if (!p) return 0;
+    memset(p, 0, sizeof *p);
+    p->pid = connectedPid();
+    if (!p->pid) return 0;
+    dev = lookupRazerDevice(p->pid);
+    if (dev->pollingProto == POLL_BT_FIXED) { p->rate = 125; return 1; }
+    if (!readRatePath(dev, &p->rate, &p->len)) return 0;
+    if (p->len && devHasCap(dev, DEV_WIRELESS)) {
+        int st = -1;
+        if (!readPollingStoredV2(&p->stored, &p->rx, &st) && !isFallbackStatus(st)) return 0;
+    }
+    return 1;
+}
+
+int probePollingCapabilities(int *hasV2, int *hasV2Stored)
+{
+    PollingState p;
+    int ok = readPollingState(&p);
+    if (hasV2) *hasV2 = p.len != 0;
+    if (hasV2Stored) *hasV2Stored = p.stored != 0;
+    return ok;
+}
+
 static int pollingRead(int *result)
 {
-    int st = -1;
+    int len;
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
     if (!connectedPid() || !result) return 0;
     if (dev->pollingProto == POLL_BT_FIXED) { *result = 125; return 1; }
-    if (readPollingV2Ex(0, result, NULL, &st)) return 1;
-    if (!isFallbackStatus(st)) return 0;
-    return readPollingLegacy(result);
+    return readRatePath(dev, result, &len);
 }
 
-static int pollingWrite(int value, int *result)
+static int setRateCode(int rx, int selector, int code)
 {
-    const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    Byte args[2] = {0}, out[80];
-    int oldRate = 0, oldStored = 0, matchedLen = 2, st0 = -1, st1 = -1;
-    int useV2 = 0, useStored = 0, useRxStored = 0;
-    if (!connectedPid() || !result || dev->pollingProto == POLL_BT_FIXED || value > dev->maxPollingHz) return 0;
-    if (readPollingV2Ex(0, &oldRate, &matchedLen, &st0)) {
-        useV2 = 1;
-        if (devHasCap(dev, DEV_WIRELESS)) {
-            int rxFlag = 0;
-            if (readPollingStoredV2(&oldStored, &rxFlag, &st1)) {
-                if (rxFlag) useRxStored = 1;
-                else useStored = 1;
-            } else if (!isFallbackStatus(st1)) {
-                return 0;
-            }
-        }
-    } else if (!isFallbackStatus(st0) || dev->pollingProto == POLL_V2_ONLY) {
+    Byte a[2] = {(Byte)selector, (Byte)code}, out[80];
+    return rx ? receiverCommandStatus(0, 0x40, a, 2, out, NULL)
+              : commandStatus(0, 0x40, a, 2, out, NULL);
+}
+
+/* Baseline and verification use the same transport and selector. Never
+   resend an unacknowledged request. Restore acknowledged slot 1 writes
+   on non-convergence even when its readback is stale. A lost ACK, in
+   contrast, needs evidence of the new value before a compensating SET. */
+static void restorePolling(const PollingState *prior, int target, int secondSent, int secondAck)
+{
+    int live = 0, stored = 0, restored = 0;
+    if (connectedPid() != prior->pid) return;
+    if (readPollingV2Fixed(0, prior->len, &live, NULL) &&
+        live == target && live != prior->rate) {
+        (void)setRateCode(0, 0, encodePollingV2Code(prior->rate));
+        restored = 1;
+    }
+    if (secondSent && prior->stored) {
+        if (prior->stored != target &&
+            (secondAck || (readStoredOn(prior->rx, &stored, NULL) && stored == target)))
+            (void)setRateCode(prior->rx, 1, encodePollingV2Code(prior->stored));
+    } else if (secondSent && restored && pairedRateSet(prior->pid)) {
+        (void)setRateCode(0, 1, encodePollingV2Code(prior->rate));
+    }
+    (void)readPollingV2Fixed(0, prior->len, &live, NULL);
+    if (prior->stored) (void)readStoredOn(prior->rx, &stored, NULL);
+}
+
+int writePollingChecked(int value, const PollingState *baseline)
+{
+    PollingState old;
+    const RazerDeviceInfo *dev = findKnownRazerDevice(connectedPid());
+    int attempt, pair, actual = 0, stored = 0;
+    int code = encodePollingV2Code(value);
+    if (!dev || dev->pollingProto == POLL_BT_FIXED || !code || value > dev->maxPollingHz) return 0;
+    if (!readPollingState(&old) || old.pid != dev->pid) return 0;
+    if (baseline && (baseline->pid != old.pid || baseline->len != old.len ||
+        baseline->rx != old.rx || !!baseline->stored != !!old.stored ||
+        (baseline->rate != old.rate && value != old.rate) ||
+        (baseline->stored != old.stored && value != old.stored))) return 0;
+    if (!old.len) {
+        Byte args[1], out[80];
+        if (value > 1000) return 0;
+        if (old.rate == value) return 1;
+        args[0] = (Byte)(1000 / value);
+        /* Single SET: a fresh matching readback can resolve a lost ACK. */
+        (void)commandStatus(0, 5, args, 1, out, NULL);
+        return readPollingLegacy(&actual, NULL) && actual == value;
+    }
+    if (old.rate == value && (!old.stored || old.stored == value)) return 1;
+    if (dev->pid == 0x00B3 && (!old.rx || !old.stored)) return 0;
+    pair = old.stored || pairedRateSet(old.pid);
+    if (!setRateCode(0, 0, code)) {
+        restorePolling(&old, value, 0, 0);
         return 0;
     }
-
-    if (useV2) {
-        int newCode = encodePollingV2Code(value);
-        int oldCode = encodePollingV2Code(oldRate);
-        int attempt, stored = 0, chk = 0;
-        if (!newCode) return 0;
-        if (oldRate == value && ((!useStored && !useRxStored) || oldStored == value)) {
-            *result = value;
+    if (pair && !setRateCode(old.rx, 1, code)) {
+        restorePolling(&old, value, 1, 0);
+        return 0;
+    }
+    for (attempt = 0; attempt < 4; ++attempt) {
+        if (readPollingV2Fixed(0, old.len, &actual, NULL) && actual == value &&
+            (!old.stored || (readStoredOn(old.rx, &stored, NULL) && stored == value)))
             return 1;
-        }
-        args[0] = 0; args[1] = (Byte)newCode;
-        if (!commandStatus(0, 0x40, args, 2, out, NULL)) return 0;
-        if (useStored) {
-            args[0] = 1; args[1] = (Byte)newCode;
-            if (!commandStatus(0, 0x40, args, 2, out, NULL)) {
-                if (oldCode && oldCode != newCode) {
-                    args[0] = 0; args[1] = (Byte)oldCode;
-                    (void)commandStatus(0, 0x40, args, 2, out, NULL);
-                    (void)readPollingV2Fixed(0, matchedLen, &chk, NULL);
-                }
-                return 0;
-            }
-        } else if (useRxStored) {
-            args[0] = 1; args[1] = (Byte)newCode;
-            if (!receiverCommandStatus(0, 0x40, args, 2, out, NULL)) {
-                if (oldCode && oldCode != newCode) {
-                    args[0] = 0; args[1] = (Byte)oldCode;
-                    (void)commandStatus(0, 0x40, args, 2, out, NULL);
-                    (void)readPollingV2Fixed(0, matchedLen, &chk, NULL);
-                }
-                return 0;
-            }
-        }
-        for (attempt = 0; attempt < 4; ++attempt) {
-            if (readPollingV2Fixed(0, matchedLen, result, NULL) && *result == value) {
-                if (useStored) {
-                    if (readPollingV2Fixed(1, 2, &stored, NULL) && stored == value) return 1;
-                } else if (useRxStored) {
-                    Byte rq[2] = {1, 0};
-                    if (receiverCommandStatus(0, 0xc0, rq, 2, out, NULL) &&
-                        out[0] == 1 && decodePollingV2Code(out[1]) == value) return 1;
-                } else {
-                    return 1;
-                }
-            }
-        }
-        /* Best-effort rollback if convergence failed after writing selector 0/1. */
-        if (oldCode && oldCode != newCode) {
-            args[0] = 0; args[1] = (Byte)oldCode;
-            (void)commandStatus(0, 0x40, args, 2, out, NULL);
-            if (useStored) {
-                args[0] = 1; args[1] = (Byte)oldCode;
-                (void)commandStatus(0, 0x40, args, 2, out, NULL);
-            } else if (useRxStored) {
-                args[0] = 1; args[1] = (Byte)oldCode;
-                (void)receiverCommandStatus(0, 0x40, args, 2, out, NULL);
-            }
-            (void)readPollingV2Fixed(0, matchedLen, &chk, NULL);
-        }
-        return 0;
     }
-
-    if (value != 125 && value != 250 && value != 500 && value != 1000) return 0;
-    if (!readPollingLegacy(&oldRate)) return 0;
-    if (oldRate == value) { *result = value; return 1; }
-    args[0] = (Byte)(1000 / value);
-    if (!commandStatus(0, 5, args, 1, out, NULL)) return 0;
-    return readPollingLegacy(result) && *result == value;
+    restorePolling(&old, value, pair, pair);
+    return 0;
 }
 
 static int lodMode(Byte out[80])
@@ -887,7 +911,7 @@ int writeSetting(int key, int v)
     }
     if (key == 1 || key == 10) return setLod(key, v);
     if (presetForKey(key)) return deviceAllowsSpi() && applyPreset(presetForKey(key), v);
-    if (key == 0) return pollingWrite(v, &actual);
+    if (key == 0) return writePollingChecked(v, NULL);
     if (key == 8 || key == 9) {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
         if (!devHasCap(dev, DEV_WIRELESS | DEV_BATTERY)) return 0;

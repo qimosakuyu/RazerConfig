@@ -299,7 +299,8 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
             if (mockPollingV2 == 0) { st = 5; goto done; }
             if (mockPollingV2 == 3) { st = 3; goto done; }
             if (mockPollingV2 == 2 && cmd == 0xc0) { st = 2; ok = 1; out[0] = (B)sel; out[1] = 0; goto done; }
-            if (!devHasCap(dev, DEV_WIRELESS) && sel == 1) { st = 5; goto done; }
+            /* A wired DAV3 has a paired SET, not a readable wireless slot. */
+            if (!devHasCap(dev, DEV_WIRELESS) && sel == 1 && !(pid == 0x00b2 && cmd == 0x40)) { st = 5; goto done; }
             if (cmd == 0x40) {
                 ++writes;
                 if (sel == 1 && failPersistRate) { st = 4; goto done; }
@@ -310,6 +311,8 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
             out[1] = (B)rates[sel];
             goto done;
         }
+        /* A V2-only mock has no legacy divisor; never return its bit mask as one. */
+        if (cmd == 0x85 && mockPollingV2Short == 1) { st = 5; goto done; }
         if (cmd == 5) { ++writes; rates[0] = a[0]; }
         st = 2; ok = 1;
         out[0] = (B)rates[0];
@@ -573,7 +576,9 @@ int main(void) {
     mockNoHook = 0; mockNoCurve = 0; rates[0] = 8;
     CHECK(probePollingCapabilities(&hasV2, &hasV2S) && hasV2 && !hasV2S);
     CHECK(!readWirelessRateStored(&v) && !readCharging(&v) && !readReceiverConn(&v) && !readSetting(14, &v));
+    w = writes;
     CHECK(writeSetting(0, 8000) && rates[0] == 1 && readSetting(0, &v) && v == 8000);
+    CHECK(writes == w + 2 && rates[1] == 1);
     CHECK(writeSetting(2, 1) && readSetting(2, &v) && v == 1);
     stages[0] = stages[1] = 1; stages[2] = 1;
     stages[3] = 1; stages[4] = 6; stages[5] = 64; stages[6] = 6; stages[7] = 64; stages[8] = 0; stages[9] = 0;

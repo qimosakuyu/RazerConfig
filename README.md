@@ -1,6 +1,17 @@
 # RazerConfig · Universal Razer Mouse Configuration Tool
 
-**v1.0.5 · Windows x64** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.5) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
+**Windows x64 · 公开正式版 v1.0.5** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.5) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
+
+### main 分支：回报率复测版 Polling RC2
+
+**上面的 v1.0.5 下载不包含以下改动。** RC2 目前只作为源码候选，尚未在反馈问题的实体鼠标上复测。无需刷机。按下方命令构建后，窗口标题应含 Polling RC2。
+
+- 修正部分 1K 设备的协议选择，按已知机型区分两次设置与独立存储槽；0x00B3 的保存值由接收器确认，无法取得基线时不写入。兼容性参考 [OpenRazer 鼠标驱动](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c)，不代表厂商保证。
+- 下拉框可能是未应用的草稿。底部显示 PID、协议和设备报告的回报率；设备读回 500 Hz 不证明电脑实际收到了 500 Hz 的移动事件。写入失败后先刷新，核对当前值和存储值，不能假设已成功回滚。
+- 从可写目录运行 RazerConfig.exe --zh --poll-log 可选择记录诊断。默认不记录；启用后在当前工作目录新建 poll-*.txt，含计时、PID、回报率命令与回复、测速汇总，不记录光标坐标或序列号，不上传。
+- 记录原档位，选定同一只鼠标和同一种连接，分别在 1000、500 Hz 下应用并刷新。每次重新进入第三页「主机回报间隔」，开始测速后持续画圈约 5 秒，保持窗口在前台。比较稳定读数和间隔（约 1 ms 与 2 ms）。完成后按需恢复原档位。该测量反映 Windows 移动事件，不是 USB 总线测量。
+
+**Development branch:** Polling RC2 is not the v1.0.5 release. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
 
 普通设置不需要刷机。帧同步不是所有鼠标的通用功能，仅在检测到兼容固件和设备时开放。此版本已做 Windows 离线回归，未用实体鼠标验证。8K 需单独开启。切换至帧同步会取消未应用的手动帧率选择，并显示已读取的预设值。
 
@@ -27,7 +38,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 - **多机型自动识别与未知型号只读标灰 / Multi-device PID Table & Read-Only Unknown PIDs**：内置 Viper、DeathAdder、Basilisk、Cobra、Naga、Orochi、Pro Click 与 HyperPolling Wireless Dongle (`0x00B3`) 等常见实机 PID，准确区分原装 1K 无线接收器与原生 8K 设备、以及双模有线充电状态；未收录的 `VID 0x1532` 设备自动进入只读标灰模式（可查看与导出，传输层与界面层双重禁止写入）。
 - **TXID 自动探测与休眠隔离 / TXID Auto-Probe**：连接时按 `defaultTx -> 0x1F -> 0x3F` 探测鼠标通信通道（`00:81` / `00:87`），`RECEIVER_TX = 0xFF` 严格隔离给无线接收器命令；按 PnP 容器/父节点去重同一物理鼠标的多个 `MI_xx` 接口，并支持多设备共存时自动绑定首个响应设备。
 - **协议自适应回退与回滚保护 / Protocol Fallbacks & Rollback**：
-  - 回报率：优先探测 `00:C0`（兼容 2 字节与 1 字节回复格式；无线双槽写入失败时自动回滚运行时槽位；短回复 `-2`、不支持 `5`、失败 `3`、零载荷 `2` 可安全回退经典 `00:85`/`00:05`，真实 I/O 错 `-1` 与超时 `4` 绝不误回退；原生 HyperPolling 机型禁止写入回退 `00:05`）。
+  - 回报率：根据设备型号选择传统协议或 V2。V2 专用设备不回退到旧式写入，已确认超时或 I/O 故障不会触发另一协议的盲写。未知机型和蓝牙固定档位不开放修改。
   - DPI：优先锁定 `04:86` 多档表（80B / 38B 自动探测并在写后沿用锁定长度回读，容忍非 V3P 鼠标归零或新档固件填充保留字），不支持时自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
   - LOD 与动态灵敏度：自动探测 `0B:85` 非对称 LOD 能力（不支持非对称的机型仅显示低/中/高三档），区分原厂未校准 `mode=0` 与对称低档，并在失败时上报回滚告警；`0B:92` / `0B:93` 读取受 `valid[11]` 门控。
 - **设备能力分级 / Capability Gating**：已纳入 Mouse Dock Pro (`0x00A4`) 与 HyperPolling 8K 接收器 (`0x00B3`) 的代理上限提示（35K DPI 受配对鼠标限制；`0x00B3`/`0x00A4` 的 `DEV_SPI_ALLOW` 因共享接收器暂缺实机配对 PID 探测而保留并受 `probeSensorHook()` 门控）；AA/AAA 干电池机型跳过 `07:84` 充电查询（`0x00E0` 暂待公开 OpenRazer/FreeRazer 数据库进一步确认）；蓝牙 `0x0095` 固定 125 Hz 只读；仅 6 款确认带可配置指示灯的接收器/底座（`0x00B3`/`0x00A4`/`0x00E6`/`0x00C1`/`0x00BF`/`0x009F`）开放接收器 LED 控制；Gen-3 机型（如 Viper V4 Pro `0x00E5`/`0x00E6` Frame Sync、Focus X 26K 等）屏蔽原厂未证实的旧版 SPI 寄存器。
@@ -40,7 +51,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 pwsh -NoProfile -File .\build.ps1
 ```
 
-默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、AMD64 PE 文件头与架构校验（不是数字签名）以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
+默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、`check-polling.c`、AMD64 PE 文件头与架构校验（不是数字签名）以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
 
 可用 `RazerConfig.exe --preview --zh` 或 `--preview --en` 进行离线预览（不访问任何 HID 设备）。
 
