@@ -30,6 +30,7 @@ typedef struct {
     int value[KEYS], valid[KEYS], stagesOK, mapOK[2], pid, fwOK, battery, rxOK, charge, rxConn;
     int rxSlots, rxSlotVerOK;
     int activeStage, activeStageOK, rateStored, rateStoredOK;
+    PollingState polling;
     int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     FrameSyncInfo fs;
@@ -118,9 +119,9 @@ static int needsSensorHook(int key) {
     return (key >= 2 && key <= 5) || key == 12 || key == 13 || key == 15 || key == 16;
 }
 
-static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *)) {
+static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *), int firstKey) {
     int k;
-    for (k = 0; k < KEYS; k++) {
+    for (k = firstKey; k < KEYS; k++) {
         if (k == 14 && !s->hasRxLed) { s->valid[k] = 0; continue; }
         if ((k == 8 || k == 9) && !s->isWireless && !s->hasBattery) { s->valid[k] = 0; continue; }
         if (needsSensorHook(k) && !s->spiAllowed) { s->valid[k] = 0; continue; }
@@ -199,14 +200,19 @@ static void readAll(Snapshot *s) {
         readReceiverSlots(&s->rxSlots);
         s->rxSlotVerOK = readReceiverSlotVersions(s->rxSlotVer);
     }
-    probePollingCapabilities(&s->hasPollingV2, &s->hasPollingV2Stored);
-    if (s->hasPollingV2Stored) s->rateStoredOK = readWirelessRateStored(&s->rateStored);
+    /* Read route, active and saved values together, once. A transient
+       failure must not silently convert a dual-slot device to single-slot. */
+    s->valid[0] = readPollingState(&s->polling) && s->polling.pid == s->pid;
+    s->hasPollingV2 = s->polling.len != 0;
+    s->hasPollingV2Stored = s->rateStoredOK = s->polling.stored != 0;
+    s->rateStored = s->polling.stored;
+    s->value[0] = s->polling.rate;
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
     s->hook = s->spiAllowed ? probeSensorHook() : 0;
     if (s->spiAllowed && s->hook == 1) refreshFs(&s->fs);
     s->hasAsymLod = probeLodAsymSupported();
-    readAvailableSettings(s, readSetting);
+    readAvailableSettings(s, readSetting, 1);
     if (s->valid[11]) {
         int m;
         s->hasDynSens = 1;
@@ -221,13 +227,17 @@ static void readAll(Snapshot *s) {
 
 static int applySingleKey(int k) {
     int current;
+    if (k == 0) {
+        if (!job.before.valid[0] || !writePollingChecked(job.desired[0], &job.before.polling)) return 0;
+        job.applied++; job.succeeded[0] = 1; return 1;
+    }
     if (k == 10) {
         int mode;
         if (!readSetting(1, &mode) || mode != job.before.value[1]) return 0;
         if (job.before.valid[k] && (!readSetting(k, &current) || current != job.before.value[k])) return 0;
     } else if (!readSetting(k, &current)) {
         return 0;
-    } else if (current == job.desired[k] && k != 0 && k != 1 && k != 6 && k != 7 && k != 11) {
+    } else if (current == job.desired[k] && k != 1 && k != 6 && k != 7 && k != 11) {
         job.applied++; job.succeeded[k] = 1; return 1;
     } else if (current != job.before.value[k] && current != job.desired[k]) {
         job.stale = 1; return 0;
@@ -418,6 +428,32 @@ static DWORD WINAPI perform(void *arg) {
     return 0;
 }
 
+/* UI selection may be a preserved draft. This is a configuration readback,
+   not a measurement of the physical USB event stream. */
+static void renderRateReadback(void) {
+    wchar_t text[112];
+    int i = choice(200);
+    int draft = i < 0 ? 0 : (int)SendMessageW(ui(200), CB_GETITEMDATA, i, 0);
+    const wchar_t *route = state.isBluetooth ? L"BT" : state.hasPollingV2 ? L"V2" : L"V1";
+    if (!online || !state.pid || !state.fwOK) text[0] = 0;
+    else if (!state.valid[0])
+        formatArray(text, tr(L"%04X | Rate unknown", L"%04X | 回报率未读到"), state.pid);
+    else if (ratePersistPending && !marks[0] && state.hasPollingV2Stored &&
+             (!state.rateStoredOK || state.rateStored != ratePersistTarget))
+        formatArray(text, tr(L"%04X %ls | Read %d / retry %d Hz", L"%04X %ls | 回读 %d / 待重试 %d Hz"),
+                    state.pid, route, state.value[0], ratePersistTarget);
+    else if (marks[0] && draft > 0 && draft != state.value[0])
+        formatArray(text, tr(L"%04X %ls | Read %d / draft %d Hz", L"%04X %ls | 回读 %d / 草稿 %d Hz"),
+                    state.pid, route, state.value[0], draft);
+    else if (state.hasPollingV2Stored && state.rateStoredOK && state.value[0] != state.rateStored)
+        formatArray(text, tr(L"%04X %ls | Read %d / saved %d Hz", L"%04X %ls | 回读 %d / 保存 %d Hz"),
+                    state.pid, route, state.value[0], state.rateStored);
+    else
+        formatArray(text, tr(L"%04X %ls | Read %d Hz", L"%04X %ls | 回读 %d Hz"),
+                    state.pid, route, state.value[0]);
+    SetWindowTextW(ui(110), text);
+}
+
 static void inputsChanged(void) {
     int i, dirty = activeDirty || mapDirty || curveDirty || pendingCount != state.table[2];
     for (i = 0; i < 4; i++) if (threshDirty[i]) dirty = 1;
@@ -426,6 +462,7 @@ static void inputsChanged(void) {
     if (state.isWireless && state.hasPollingV2Stored && state.valid[0] &&
         ratePersistPending && (!state.rateStoredOK || state.rateStored != ratePersistTarget))
         dirty = 1;
+    renderRateReadback();
     EnableWindow(ui(106), dirty && isDeviceEditable() && !busy);
 }
 
@@ -435,9 +472,14 @@ static void clearChanges(void) {
     activeDirty = mapDirty = curveDirty = 0; mapTarget = mapDonor = -1;
 }
 
+static void stopTiming(void);
 static void begin(enum Action a) {
     HANDLE thread;
     if (busy || offline) return;
+    if (a == APPLY_CONFIG && job.changed[0]) {
+        stopTiming(); KillTimer(root, 10);
+        SetWindowTextW(ui(505), tr(L"Rate edit: start a new measurement.", L"回报率已编辑，请重新开始测速。"));
+    }
     activeGen = (activeGen >= 0x7ffffff0) ? 1 : (activeGen + 1);
     job.action = a; job.gen = activeGen; busy = 1;
     InterlockedExchange(&doneGen, 0);
@@ -453,13 +495,12 @@ static void begin(enum Action a) {
     status(tr(L"Could not start device request.", L"设备请求未能启动。"));
 }
 
-static void stopTiming(void);
 static int currentCurveMode(void);
 static void syncCurveControlsForMode(void);
 static void curveNodesFromTable(const float tbl[CURVE_POINTS], float nodes[5]);
 static void prepareReconnectDraftJob(Job *j);
 static void refresh(const wchar_t *path, enum Action a) {
-    stopTiming(); KillTimer(root, 10);
+    stopTiming(); KillTimer(root, 10); SetWindowTextW(ui(505), L"");
     wchar_t saved[512] = {0};
     if (path) lstrcpynW(saved, path, 512);
     memset(&job, 0, sizeof job);

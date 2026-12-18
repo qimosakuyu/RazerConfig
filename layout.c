@@ -284,6 +284,7 @@ void buildLayout(HWND root, int chinese)
     layoutLabel(-1, 105, L"", 14, 398, 418, 13);
     layoutButton(-1, 108, layoutText(L"Export…", L"导出…"), 14, 414, 55, 16);
     layoutButton(-1, 109, layoutText(L"Import…", L"导入…"), 75, 414, 55, 16);
+    layoutLabel(-1, 110, L"", 136, 417, 228, 13);
     layoutButton(-1, 106, layoutText(L"APPLY", L"应用"), 368, 414, 54, 16);
     /* Creating further siblings can move the tab back in front. */
     SetWindowPos(tab, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);

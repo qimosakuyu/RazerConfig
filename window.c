@@ -396,9 +396,14 @@ static int verifyFinalApplySnapshot(Job *doneJob) {
     for (k = 0; k < KEYS; k++) {
         if (doneJob->changed[k] && doneJob->succeeded[k]) {
             int ok = state.valid[k] && state.value[k] == doneJob->desired[k];
-            if (k == 0 && state.isWireless && state.hasPollingV2Stored &&
-                (!state.rateStoredOK || state.rateStored != doneJob->desired[0]))
-                ok = 0;
+            if (k == 0) {
+                const Snapshot *prev = &doneJob->before;
+                if (prev->pid && (prev->pid != state.pid || prev->polling.len != state.polling.len ||
+                    prev->polling.rx != state.polling.rx ||
+                    prev->hasPollingV2Stored != state.hasPollingV2Stored)) ok = 0;
+                if (state.hasPollingV2Stored &&
+                    (!state.rateStoredOK || state.rateStored != doneJob->desired[0])) ok = 0;
+            }
             if (k == 10 && (!state.valid[1] || state.value[1] != 3))
                 ok = 0;
             if (!ok) {
@@ -536,7 +541,10 @@ static void done(void) {
             retainDormantSensorDrafts(&job);
             clearChanges(); render();
             if (savedDraft.active) restoreSavedDraftIfMatching();
-            formatArray(msg, tr(L"%d settings confirmed.", L"已回读确认 %d 项。"), job.applied);
+            if (job.changed[0])
+                formatArray(msg, tr(L"Device reports %d Hz. For actual timing, use Report timing.",
+                                    L"设备回读 %d Hz。实际频率请用主机回报间隔测试。"), state.value[0]);
+            else formatArray(msg, tr(L"%d settings confirmed.", L"已回读确认 %d 项。"), job.applied);
         } else {
             captureUnconfirmedDraft(&job);
             clearChanges(); render();
@@ -550,6 +558,9 @@ static void done(void) {
             else if (rollbackWarn)
                 formatArray(msg, tr(L"%d confirmed. Partial register rollback unconfirmed; refresh to verify.",
                                     L"已确认 %d 项。部分寄存器回滚未确认，请刷新核对。"), job.applied);
+            else if (job.changed[0] && !job.succeeded[0])
+                formatArray(msg, tr(L"%d Hz not confirmed. Check readback below; the selection is a draft.",
+                                    L"未确认切到 %d Hz。请核对下方回读，下拉框保留的是草稿。"), job.desired[0]);
             else if (!job.failed && !finalVerified)
                 formatArray(msg, tr(L"%d confirmed. Final readback differed; unconfirmed edits kept.",
                                     L"已确认 %d 项。最终读回存在差异，未确认编辑已保留。"), job.applied);
@@ -646,7 +657,7 @@ static void handleControl(int id, int event) {
         EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
         choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, target, 0); choose(513, donor);
         rendering = 0; syncCurveControlsForMode(); inputsChanged();
-        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig");
+        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC2");
         status(offline ? tr(L"Offline preview", L"离线预览") : connectionStatus(job.wirelessNoReply));
         return;
     }
@@ -837,7 +848,7 @@ static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_INPUT: sampleTiming((HRAWINPUT)lp); break;
     case WM_TIMER:
-        if (wp == 10) {
+        if (wp == 10 && timing) {
             wchar_t s[180]; timingSummary(s, sizeof(s) / sizeof(wchar_t));
             SetWindowTextW(ui(505), s); return 0;
         }
@@ -881,7 +892,7 @@ static int testCompatibility(void) {
     Snapshot saved = state; int savedLanguage = zh, ok;
     unsigned nativeMask = ((1u << KEYS) - 1u) & ~((1u << 2) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 12) | (1u << 13) | (1u << 15) | (1u << 16));
     zh = 1; state.hook = 0; compatibilityMask = 0;
-    readAvailableSettings(&state, simulateRead); render();
+    readAvailableSettings(&state, simulateRead, 0); render();
     ok = compatibilityMask == nativeMask && IsWindowEnabled(ui(200)) && IsWindowEnabled(ui(201)) &&
          IsWindowEnabled(ui(206)) && IsWindowEnabled(ui(207)) && IsWindowEnabled(ui(208)) &&
          IsWindowEnabled(ui(209)) && IsWindowEnabled(ui(212)) && IsWindowEnabled(ui(216)) &&
@@ -890,9 +901,9 @@ static int testCompatibility(void) {
          !IsWindowEnabled(ui(205)) && !IsWindowEnabled(ui(213)) && !IsWindowEnabled(ui(214)) &&
          !IsWindowEnabled(ui(220)) && !IsWindowEnabled(ui(221)) &&
          wcsstr(connectionStatus(0), L"原厂兼容") != NULL;
-    state.hook = -1; compatibilityMask = 0; readAvailableSettings(&state, simulateRead);
+    state.hook = -1; compatibilityMask = 0; readAvailableSettings(&state, simulateRead, 0);
     ok = ok && compatibilityMask == nativeMask && wcsstr(connectionStatus(0), L"未确认") != NULL;
-    state.hook = 1; compatibilityMask = 0; readAvailableSettings(&state, simulateRead);
+    state.hook = 1; compatibilityMask = 0; readAvailableSettings(&state, simulateRead, 0);
     ok = ok && compatibilityMask == ((1u << KEYS) - 1u);
     online = 0;
     ok = ok && wcsstr(connectionStatus(1), L"无线接收器") != NULL && wcsstr(connectionStatus(0), L"休眠") == NULL;
@@ -1046,6 +1057,18 @@ out:
     return ok;
 }
 
+static int traceRequested(const char *cmd) {
+    /* Opt-in only: a substring in a filename is not a logging request. */
+    while (*cmd) {
+        size_t size;
+        cmd += strspn(cmd, " \t");
+        size = strcspn(cmd, " \t");
+        if (size == sizeof("--poll-log") - 1 && !memcmp(cmd, "--poll-log", size)) return 1;
+        cmd += size;
+    }
+    return 0;
+}
+
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int show) {
     WNDCLASSW wc = {0}; MSG msg; RECT rect; HWND w;
     int selftest = strstr(commandLine, "--selftest") != NULL;
@@ -1060,6 +1083,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
     offline = selftest || strstr(commandLine, "--preview") != NULL;
     zh = strstr(commandLine, "--en") == NULL && (GetUserDefaultUILanguage() & 1023) == 4;
     if (strstr(commandLine, "--zh")) zh = 1;
+    if (!offline && traceRequested(commandLine) && !startRateTrace()) {
+        MessageBoxW(NULL, tr(L"Cannot create poll log. Extract to a writable directory.",
+                             L"无法创建回报率日志，请解压到可写目录。"), L"RazerConfig", MB_OK | MB_ICONWARNING);
+        return 214;
+    }
     if (offline) fakeDevice();
     QueryPerformanceFrequency(&frequency);
     wc.lpfnWndProc = windowProc; wc.hInstance = instance; wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
@@ -1070,7 +1098,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         AdjustWindowRect(&rect, style, FALSE);
         w = CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName,
-            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig",
+            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC2",
             style, CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
             NULL, NULL, instance, NULL);
     }
@@ -1083,6 +1111,26 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 for (j = i + 1; j < layoutCount; j++)
                     if (layoutItems[i].id >= 0 && layoutItems[i].id == layoutItems[j].id) return 9;
         }
+        {
+            wchar_t label[112];
+            Snapshot prev = state;
+            int wasOnline = online;
+            online = 1;
+            state.fwOK = 1; state.valid[0] = 1; state.value[0] = 1000;
+            state.pid = 0x00C1; state.hasPollingV2 = 1;
+            clearChanges(); render();
+            choose(200, 2); handleControl(200, CBN_SELCHANGE);
+            GetWindowTextW(ui(110), label, 112);
+            if (!wcsstr(label, L"1000") || !wcsstr(label, L"500") ||
+                !wcsstr(label, tr(L"draft", L"草稿")) || !collect() ||
+                !job.changed[0] || job.desired[0] != 500) return 212;
+            state.value[0] = 500; state.rateStored = 500; clearChanges(); render();
+            GetWindowTextW(ui(110), label, 112);
+            if (!wcsstr(label, L"500") || wcsstr(label, tr(L"draft", L"草稿"))) return 213;
+            state = prev; online = wasOnline; clearChanges(); render();
+        }
+        if (!traceRequested("--zh --poll-log") || traceRequested("--poll-log-old") ||
+            traceRequested("x--poll-log") || traceRequested("   ")) return 217;
         /* Verify window fits work area & actual X/Y labels do not overlap trackbars (P2-06) */
         {
             RECT wa, wr, trc, lbl;
@@ -1482,6 +1530,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         ratePersistPending = 1; ratePersistTarget = 4000;
         render();
         if (!collect() || !job.changed[0] || job.desired[0] != 4000) return 133;
+        {
+            wchar_t text[112];
+            Snapshot saved = state;
+            GetWindowTextW(ui(110), text, 112);
+            if (!wcsstr(text, L"4000") || !wcsstr(text, tr(L"retry", L"待重试"))) return 215;
+            job.succeeded[0] = 1; job.applied = 1; state.value[0] = 4000;
+            state.hasPollingV2Stored = 0;
+            if (verifyFinalApplySnapshot(&job) || job.succeeded[0]) return 216;
+            state = saved;
+        }
         /* P1-1 (L3): Wireless mouse asleep (fwOK=0, hasPollingV2Stored=0) must NOT wipe ratePersistPending */
         state.fwOK = 0; state.hasPollingV2Stored = 0;
         syncRatePersistState(NULL, 1);
