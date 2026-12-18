@@ -657,7 +657,7 @@ static void handleControl(int id, int event) {
         EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
         choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, target, 0); choose(513, donor);
         rendering = 0; syncCurveControlsForMode(); inputsChanged();
-        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC3");
+        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC4");
         status(offline ? tr(L"Offline preview", L"离线预览") : connectionStatus(job.wirelessNoReply));
         return;
     }
@@ -671,6 +671,7 @@ static void handleControl(int id, int event) {
         if (i >= 0 && i < deviceCount) refresh(devicePaths[i], OPEN_DEVICE);
         return;
     }
+    if ((id == 108 || id == 109) && devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY)) return;
     if (id == 108) { if (event == BN_CLICKED) profile(1); return; }
     if (id == 109) { if (event == BN_CLICKED && isDeviceEditable()) profile(0); return; }
     if (id == 503 && event == BN_CLICKED) {
@@ -1098,7 +1099,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         AdjustWindowRect(&rect, style, FALSE);
         w = CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName,
-            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC3",
+            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC4",
             style, CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
             NULL, NULL, instance, NULL);
     }
@@ -1586,6 +1587,24 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         state.value[16] = 0; state.value[5] = 0;
         clearChanges(); state.value[2] = 4; render();
         if (!testProfileRoundtrip()) return 74;
+        /* Inspect actual combo data, not just the model limits. */
+        {
+            const int pids[] = {0x00C3,0x00E2,0x00E3,0x00B7,0x00C2,0x00C0,0x00DF};
+            Snapshot prior = state;
+            for (int i=0;i<7;i++) {
+                memset(&state,0,sizeof state);
+                applyDeviceCapsForPid(&state,pids[i]);
+                state.valid[0]=state.hasPollingV2=state.fwOK=1;
+                state.value[0]=1000;
+                render();
+                if (SendMessageW(ui(200),CB_GETCOUNT,0,0)!=(i<3?7:4)) return 218;
+                if (i<3 && (!IsWindowEnabled(ui(200)) ||
+                    SendMessageW(ui(200),CB_GETITEMDATA,6,0)!=8000)) return 219;
+                if ((i==1 || i==2) && (IsWindowEnabled(ui(109)) || IsWindowEnabled(ui(215)) ||
+                    IsWindowEnabled(ui(601)) || IsWindowEnabled(ui(420)))) return 220;
+            }
+            state=prior;
+        }
         /* Multi-device UI capability tests (DeathAdder V3 8K, Basilisk V3 1K 11-btn, Legacy !hasDpiStages) */
         {
             Snapshot savedUI = state;

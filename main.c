@@ -207,6 +207,7 @@ static void readAll(Snapshot *s) {
     s->hasPollingV2Stored = s->rateStoredOK = s->polling.stored != 0;
     s->rateStored = s->polling.stored;
     s->value[0] = s->polling.rate;
+    if (devHasCap(findKnownRazerDevice(s->pid), DEV_POLL_ONLY)) return;
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
     s->hook = s->spiAllowed ? probeSensorHook() : 0;
@@ -738,6 +739,8 @@ static void render(void) {
         else
             formatArray(s, L"%ls  •  %u.%u  •  %ls", model, state.fw[0], state.fw[1],
                         state.isWireless ? tr(L"Wireless", L"无线") : tr(L"Wired", L"有线"));
+        if (devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY))
+            appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  / Polling only", L"  / 仅回报率"));
         if (!editable) appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  •  Read-only", L"  •  只读"));
     } else copyWide(s, sizeof(s) / sizeof(s[0]), L"—");
     if (online && state.battery >= 0) {
@@ -854,7 +857,8 @@ static void render(void) {
     }
     maps();
     renderFrameSync();
-    EnableWindow(ui(512), online); EnableWindow(ui(108), online); EnableWindow(ui(109), editable);
+    EnableWindow(ui(512), online); EnableWindow(ui(108), online && !devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY));
+    EnableWindow(ui(109), editable && !devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY));
     rendering = 0;
     syncCurveControlsForMode();
     inputsChanged();
