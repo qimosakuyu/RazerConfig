@@ -675,7 +675,11 @@ int receiverCommandStatus(int cls, int cmd, unsigned char *args, int len, unsign
     const RazerDeviceInfo *dev;
     enterTransport();
     dev = currentDeviceInfoUnlocked();
-    if (devHasCap(dev, DEV_RECEIVER)) {
+    /* Wired Viper 8KHz uses FF only for the paired polling SET.
+       Do not grant it receiver capabilities or arbitrary FF commands. */
+    if (devHasCap(dev, DEV_RECEIVER) ||
+        (activePid == 0x0091 && cls == 0 && cmd == 0x40 && len == 2 && args &&
+         args[0] == 1 && args[1] && args[1] <= 64 && !(args[1] & (args[1] - 1)))) {
         ok = exchangeStatus(active, RECEIVER_TX, cls, cmd, args, len, out, &status);
         traceRateCommand(RECEIVER_TX, cls, cmd, args, len, out, ok, status);
         lastStatus = status;
