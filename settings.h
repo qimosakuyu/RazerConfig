@@ -50,9 +50,11 @@ void clearCurveRestoreFailed(void);
 #define FS_FLAG_IDLE_HOLD   (1U << 4)
 #define FS_FLAG_MANUAL_P    (1U << 5)
 #define FS_FLAG_ALLOW_8K    (1U << 6)
+#define FS_FLAG_RESTORE_PENDING (1U << 7)
 
 typedef struct {
     int supported;
+    int uncertain; /* local only: a command outcome is unknown until a fresh 0x11 */
     unsigned char flags;
     unsigned char targetMargin;
     unsigned char lockStreak;
@@ -71,6 +73,12 @@ typedef struct {
     unsigned int lastEdgeUs;
     unsigned int lastReadUs;
 } FrameSyncInfo;
+
+static inline int frameSyncLocksFps(const FrameSyncInfo *fs) {
+    /* A capability failure cannot revoke an observed register owner. */
+    return fs && (fs->uncertain ||
+        (fs->flags & (FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING | FS_FLAG_FAULT_LATCH)));
+}
 
 int frameSyncIsD2Mode(unsigned char modeId);
 int readFrameSync(FrameSyncInfo *info);

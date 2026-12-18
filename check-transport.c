@@ -1,4 +1,4 @@
-﻿/* Compile with devices.c. Its in-memory feature-report peer never opens
+/* Compile with devices.c. Its in-memory feature-report peer never opens
    a device, loads hid.dll, or calls SetupAPI. */
 #include "transport.c"
 #include <stdio.h>
@@ -212,7 +212,7 @@ int main(void) {
         CHECK(!probeActiveTx(active, v3p, &foundTx));
         CHECK(receiverResponds(active));
 
-        /* Unknown PID (0x00FF) refuses writes (including 0B:86 op=1) but allows 0B:86 read (op=2) */
+        /* Unknown PID (0x00FF) refuses writes and blocks ALL 0B:86 ops (including op=2) with 0 packets */
         activePid = 0x00FF; activeDev = lookupRazerDevice(0x00FF); activeTx = MOUSE_TX;
         packets = 0; reply = 11;
         {
@@ -221,8 +221,8 @@ int main(void) {
             BYTE spiR[4] = {2, 13, 0x48, 0};
             CHECK(!commandStatus(0, 0x40, wargs, 2, out, &st) && packets == 0 && st == 5);
             CHECK(!commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 0 && st == 5);
-            reply = 0;
-            CHECK(commandStatus(11, 0x86, spiR, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            /* Unknown PID lacks DEV_SPI_ALLOW -> 0B:86 read also blocked at transport layer with 0 packets */
+            CHECK(!commandStatus(11, 0x86, spiR, 4, out, &st) && packets == 0 && st == 5);
         }
 
         /* Truncated reply (r[6] < minReplyLen) rejected with ST_SHORT_REPLY (-2), never 2 or -1 */
@@ -363,11 +363,22 @@ int main(void) {
             CHECK(commandStatus(11, 0x86, fsRst, 4, out, &st) && st == 2 && out[0] == 0xaa);
             packets = 0; reply = 2;
             CHECK(!commandStatus(11, 0x86, fsGet, 25, out, &st) && st == 5);
-            activePid = 0x00FF; activeDev = lookupRazerDevice(0x00FF);
-            packets = 0; reply = 0;
-            CHECK(!commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 0 && st == 5);
-            CHECK(!commandStatus(11, 0x86, fsRst, 4, out, &st) && packets == 0 && st == 5);
-            CHECK(commandStatus(11, 0x86, fsGet, 25, out, &st) && packets == 1 && st == 2);
+            /* P1-09: Unknown PID (0x00FF) & Gen-3 PIDs without DEV_SPI_ALLOW (0x00E5, 0x00E6) emit 0 packets for ALL 0B:86 ops */
+            {
+                unsigned short blockedPids[3] = {0x00FF, 0x00E5, 0x00E6};
+                BYTE spiW2[4] = {1, 13, 0x48, 0xfc};
+                BYTE spiR2[4] = {2, 13, 0x48, 0};
+                int bi;
+                for (bi = 0; bi < 3; bi++) {
+                    activePid = blockedPids[bi]; activeDev = lookupRazerDevice(activePid);
+                    packets = 0; reply = 0;
+                    CHECK(!commandStatus(11, 0x86, spiW2, 4, out, &st) && packets == 0 && st == 5);
+                    CHECK(!commandStatus(11, 0x86, spiR2, 4, out, &st) && packets == 0 && st == 5);
+                    CHECK(!commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 0 && st == 5);
+                    CHECK(!commandStatus(11, 0x86, fsGet, 25, out, &st) && packets == 0 && st == 5);
+                    CHECK(!commandStatus(11, 0x86, fsRst, 4, out, &st) && packets == 0 && st == 5);
+                }
+            }
             activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
         }
 

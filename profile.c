@@ -13,9 +13,13 @@ static void flushPendingDeviceChange(void) {
     }
 }
 
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
+
 static int profilePath(int save, wchar_t *path) {
     FileDialog d = {0};
-    HMODULE lib = LoadLibraryW(L"comdlg32.dll");
+    HMODULE lib = LoadLibraryExW(L"comdlg32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
     int ok = 0;
     BOOL (WINAPI *pick)(FileDialog *);
     if (!lib) return 0;
@@ -98,6 +102,11 @@ static int parseProfileFile(const wchar_t *path, int *outVer, int *outCount, int
     if (curve250Seen) *curve250Seen = 0;
     if (nodesSeen) *nodesSeen = 0;
     if (!f) return 0;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        long fsz = ftell(f);
+        if (fsz < 0 || fsz > 65536L) { fclose(f); return 0; }
+        fseek(f, 0, SEEK_SET);
+    }
     if (!fgets(line, sizeof line, f)) { fclose(f); return 0; }
     len = strlen(line);
     while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
@@ -333,6 +342,9 @@ static int importProfileFromFile(const wchar_t *path, int *outSkippedHook, int *
     }
     for (i = 0; i < KEYS; i++) if (seen[i] && needsSensorHook(i) && state.hook != 1) {
         seen[i] = 0; skippedHook = 1;
+    }
+    if (seen[2] && frameSyncLocksFps(&state.fs)) {
+        seen[2] = 0; skippedOpt = 1;
     }
     if (seen[14] && (!state.hasRxLed || !state.valid[14])) {
         seen[14] = 0; skippedOpt = 1;

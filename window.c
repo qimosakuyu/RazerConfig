@@ -1,4 +1,4 @@
-﻿#include "profile.c"
+#include "profile.c"
 
 typedef struct {
     int active;
@@ -283,6 +283,7 @@ static void restoreSavedDraftIfMatching(void) {
         if (!savedDraft.keepMarks[i]) continue;
         /* Keep unavailable sensor-hook drafts dormant in savedDraft; do not mark or apply them. */
         if (needsSensorHook(i) && (state.hook != 1 || !state.valid[i])) continue;
+        if (i == 2 && frameSyncLocksFps(&state.fs)) continue;
         marks[i] = 1;
         if (i == 7 || i == 8 || i == 9) SetWindowTextW(ui(keyToId(i)), savedDraft.editText[i - 7]);
         else if (i == 10 && state.hasAsymLod) {
@@ -469,6 +470,7 @@ static void done(void) {
         else lstrcpynW(selectedPath, job.wanted, 512);
     }
     sameDevice = (prevPath[0] && wcscmp(prevPath, selectedPath) == 0);
+    if (action == SCAN || action == OPEN_DEVICE) keepFsGuard(&job.after, &state, sameDevice);
     state = job.after; online = state.fwOK;
     if (action == MAPPING) {
         syncRatePersistState(&job, sameDevice);
@@ -478,13 +480,51 @@ static void done(void) {
             ? tr(L"Both layers read.", L"两层映射已读回。")
             : tr(L"Layer read incomplete.", L"按键层读取不完整。"));
     } else if (action == FS_APPLY) {
+        int fsChoice = choice(601);
+        wchar_t fsMarginText[32], fsSpanText[32];
+        GetWindowTextW(ui(602), fsMarginText, 32);
+        GetWindowTextW(ui(603), fsSpanText, 32);
         renderFrameSync();
-        status(job.fsOk ? tr(L"Frame Sync configuration applied.", L"硬件帧同步配置已写入并回读确认。") : tr(L"Frame Sync apply failed.", L"硬件帧同步配置写入失败。"));
+        if (ui(202) && !frameSyncLocksFps(&state.fs) && state.hook == 1 && state.valid[2] && !marks[2]) {
+            int prevRender = rendering; rendering = 1;
+            choose(202, state.value[2] >= 0 ? state.value[2] : FPS_PRESET_COUNT);
+            rendering = prevRender;
+        }
+        if (!job.fsOk && isDeviceEditable() && state.fs.supported && job.before.fs.supported) {
+            choose(601, fsChoice);
+            SetWindowTextW(ui(602), fsMarginText);
+            SetWindowTextW(ui(603), fsSpanText);
+        }
+        inputsChanged();
+        if (state.fs.uncertain) status(tr(L"Unconfirmed. Refresh Frame Sync before editing FPS.", L"写入结果未确认，请刷新帧同步遥测后再改帧率。"));
+        else status(job.fsOk ? tr(L"Frame Sync configuration applied.", L"硬件帧同步配置已写入并回读确认。") : tr(L"Frame Sync apply failed.", L"硬件帧同步配置写入失败。"));
     } else if (action == FS_RESET) {
         renderFrameSync();
-        status(job.fsOk ? tr(L"Frame Sync telemetry/fault reset.", L"硬件帧同步统计与故障标志已清零。") : tr(L"Frame Sync reset failed.", L"硬件帧同步清零失败。"));
+        if (ui(202) && !frameSyncLocksFps(&state.fs) && state.hook == 1 && state.valid[2] && !marks[2]) {
+            int prevRender = rendering; rendering = 1;
+            choose(202, state.value[2] >= 0 ? state.value[2] : FPS_PRESET_COUNT);
+            rendering = prevRender;
+        }
+        inputsChanged();
+        if (state.fs.uncertain) status(tr(L"Unconfirmed. Refresh Frame Sync before editing FPS.", L"清零结果未确认，请刷新帧同步遥测后再改帧率。"));
+        else status(job.fsOk ? tr(L"Frame Sync telemetry/fault reset.", L"硬件帧同步统计与故障标志已清零。") : tr(L"Frame Sync reset failed.", L"硬件帧同步清零失败。"));
     } else if (action == FS_REFRESH) {
+        int fsChoice = choice(601);
+        wchar_t fsMarginText[32], fsSpanText[32];
+        GetWindowTextW(ui(602), fsMarginText, 32);
+        GetWindowTextW(ui(603), fsSpanText, 32);
         renderFrameSync();
+        if (ui(202) && !frameSyncLocksFps(&state.fs) && state.hook == 1 && state.valid[2] && !marks[2]) {
+            int prevRender = rendering; rendering = 1;
+            choose(202, state.value[2] >= 0 ? state.value[2] : FPS_PRESET_COUNT);
+            rendering = prevRender;
+        }
+        if (isDeviceEditable() && state.fs.supported && job.before.fs.supported) {
+            choose(601, fsChoice);
+            SetWindowTextW(ui(602), fsMarginText);
+            SetWindowTextW(ui(603), fsSpanText);
+        }
+        inputsChanged();
         status(job.fsOk ? tr(L"Frame Sync telemetry refreshed.", L"硬件帧同步遥测已刷新。") : tr(L"Frame Sync telemetry read failed.", L"硬件帧同步遥测读取失败。"));
     } else if (action == APPLY_CONFIG) {
         int rollbackWarn = lastPresetRollbackFailed() || lastLodRollbackFailed();
@@ -566,6 +606,10 @@ static void handleControl(int id, int event) {
         begin(APPLY_CONFIG); return;
     }
     if (id == 103 && event == BN_CLICKED) {
+        int fsChoice = choice(601);
+        wchar_t fsMarginText[32], fsSpanText[32];
+        GetWindowTextW(ui(602), fsMarginText, 32);
+        GetWindowTextW(ui(603), fsSpanText, 32);
         int i, pos[13], target = mapTarget, donor = mapDonor, layer = choice(510), active = pendingActive;
         wchar_t edits[15][32];
         int editIDs[] = {207, 208, 209, 210, 211, 420, 421, 422, 423, 424, 430, 431, 432, 433, 434};
@@ -579,6 +623,11 @@ static void handleControl(int id, int event) {
         for (i = 0; i < 13; i++) pos[i] = choice(comboIDs[i]);
         for (i = 0; i < 15; i++) GetWindowTextW(ui(editIDs[i]), edits[i], 32);
         zh = !zh; rebuild(); rendering = 1;
+        if (isDeviceEditable() && state.fs.supported) {
+            choose(601, fsChoice);
+            SetWindowTextW(ui(602), fsMarginText);
+            SetWindowTextW(ui(603), fsSpanText);
+        }
         memcpy(pendingThresh, keepTh, sizeof pendingThresh);
         memcpy(threshDirty, keepThD, sizeof threshDirty);
         curveDirty = keepCD;
@@ -639,8 +688,19 @@ static void handleControl(int id, int event) {
         memset(&job, 0, sizeof job); job.before = state; begin(MAPPING); return;
     }
     if (id == 606 && event == BN_CLICKED) {
-        if (!online || !state.fs.supported) return;
-        if (offline) { renderFrameSync(); status(tr(L"Offline preview telemetry refreshed.", L"离线预览遥测已刷新。")); return; }
+        if (!online || !state.spiAllowed || state.hook != 1 || (!state.fs.supported && !state.fs.uncertain)) return;
+        if (offline) {
+            int fsChoice = choice(601);
+            wchar_t fsMarginText[32], fsSpanText[32];
+            GetWindowTextW(ui(602), fsMarginText, 32);
+            GetWindowTextW(ui(603), fsSpanText, 32);
+            renderFrameSync();
+            choose(601, fsChoice);
+            SetWindowTextW(ui(602), fsMarginText);
+            SetWindowTextW(ui(603), fsSpanText);
+            status(tr(L"Offline preview telemetry refreshed.", L"离线预览遥测已刷新。"));
+            return;
+        }
         memset(&job, 0, sizeof job); job.before = state; begin(FS_REFRESH); return;
     }
     if (id == 604 && event == BN_CLICKED) {
@@ -649,6 +709,20 @@ static void handleControl(int id, int event) {
         if (m < 0 || m > 2 || !number(602, 6, 60, &mrg) || !number(603, 1, 20, &sp)) {
             status(tr(L"Frame Sync input out of range (lead 6..60 us, span 1..20).", L"帧同步参数超出范围（提前量 6..60 us，窗口 1..20）。")); return;
         }
+        if (m > 0 && !canStartFs(&state)) {
+            status(tr(L"Refresh device state, clear any fault and confirm a stock sensor FPS preset first.",
+                      L"请先刷新设备状态、清除故障并确认使用原厂帧率预设。"));
+            return;
+        }
+        if (m > 0 && marks[2]) {
+            marks[2] = 0;
+            if (ui(202) && state.hook == 1 && state.valid[2]) {
+                int prevRender = rendering; rendering = 1;
+                choose(202, state.value[2] >= 0 ? state.value[2] : FPS_PRESET_COUNT);
+                rendering = prevRender;
+            }
+            inputsChanged();
+        }
         if (offline) {
             state.fs.targetMargin = (unsigned char)mrg; state.fs.pSpan = (unsigned char)sp;
             if (m == 0) state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_LOCKED | FS_FLAG_ALLOW_8K);
@@ -656,19 +730,16 @@ static void handleControl(int id, int event) {
             else state.fs.flags = (unsigned char)(state.fs.flags | FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | FS_FLAG_LOCKED);
             renderFrameSync(); status(tr(L"Offline preview Frame Sync updated.", L"离线预览帧同步配置已更新。")); return;
         }
-        memset(&job, 0, sizeof job); job.before = state; job.fsMode = m; job.fsMargin = mrg; job.fsSpan = sp; job.fsResetFault = 1; begin(FS_APPLY); return;
+        memset(&job, 0, sizeof job); job.before = state; job.fsMode = m; job.fsMargin = mrg; job.fsSpan = sp; job.fsResetFault = 0; begin(FS_APPLY); return;
     }
     if (id == 605 && event == BN_CLICKED) {
-        int mrg = 18, sp = 10;
         if (!isDeviceEditable() || !state.fs.supported) return;
-        if (!number(602, 6, 60, &mrg)) mrg = 18;
-        if (!number(603, 1, 20, &sp)) sp = 10;
         if (offline) {
-            state.fs.flags &= (unsigned char)~FS_FLAG_FAULT_LATCH;
+            state.fs.flags &= (unsigned char)~(FS_FLAG_FAULT_LATCH | FS_FLAG_RESTORE_PENDING);
             state.fs.p2pErrUs = 0; state.fs.adjustCnt = 0; state.fs.faultTotal = 0;
             renderFrameSync(); status(tr(L"Offline preview Frame Sync stats reset.", L"离线预览帧同步统计已清零。")); return;
         }
-        memset(&job, 0, sizeof job); job.before = state; job.fsMargin = mrg; job.fsSpan = sp; begin(FS_RESET); return;
+        memset(&job, 0, sizeof job); job.before = state; begin(FS_RESET); return;
     }
     if (!isDeviceEditable()) return;
     if (id == 215 && event == CBN_SELCHANGE) {
@@ -1065,6 +1136,39 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 handleControl(605, BN_CLICKED);
                 if (state.fs.adjustCnt != 0 || state.fs.faultTotal != 0) return 92;
                 handleControl(606, BN_CLICKED);
+                /* P1-07: Frame Sync ON locks Advanced Sensor FPS combo (202) */
+                if (IsWindowEnabled(ui(202))) return 193;
+                /* Refresh preserves unapplied 601/602/603 draft */
+                choose(601, 1); integerText(602, 24); integerText(603, 9);
+                handleControl(606, BN_CLICKED);
+                {
+                    int dm = 0, ds = 0;
+                    if (choice(601) != 1 || !number(602, 6, 60, &dm) || dm != 24 ||
+                        !number(603, 1, 20, &ds) || ds != 9) return 194;
+                }
+                /* Language switch preserves unapplied 601/602/603 draft */
+                handleControl(103, BN_CLICKED);
+                {
+                    int dm = 0, ds = 0;
+                    if (choice(601) != 1 || !number(602, 6, 60, &dm) || dm != 24 ||
+                        !number(603, 1, 20, &ds) || ds != 9) return 195;
+                }
+                handleControl(103, BN_CLICKED);
+                /* Manual FPS preset (0..3) blocks enabling Frame Sync from OFF */
+                state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K);
+                state.value[2] = 0; renderFrameSync();
+                if (!IsWindowEnabled(ui(202))) return 196;
+                choose(601, 1); integerText(602, 18); integerText(603, 6);
+                handleControl(604, BN_CLICKED);
+                if (state.fs.flags & FS_FLAG_ENABLE) return 197;
+                state.value[2] = 4;
+                state.fs.uncertain = 1; renderFrameSync();
+                if (IsWindowEnabled(ui(202)) || canStartFs(&state) || !IsWindowEnabled(ui(606))) return 201;
+                state.fs.uncertain = 0;
+                state.valid[2] = 0;
+                if (canStartFs(&state)) return 202;
+                state.valid[2] = 1;
+                if (!canStartFs(&state)) return 203;
                 state.fs = savedFs; state.pid = savedPid; renderFrameSync();
                 showPage(0);
             }
@@ -1088,13 +1192,21 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         handleControl(300, BN_CLICKED);
         if (!collect() || !job.stagesChanged || !job.activeOnly || job.desiredTable[1] != 1) return 71;
         clearChanges(); render();
-        /* P1-05 & P1-B: DPI change resets FPS; even if Phase 1 later fails, drifted sensor target is preserved in draft */
+        /* P1-07/P1-A: While Frame Sync is ON, DPI change must NOT schedule key=2 reconcile */
         integerText(420, 1234);
         if (!collect() || !job.stagesChanged || job.changed[2]) return 76;
-        if (!reconcileSensorTargetsAfterModeChange(simulateResetFpsRead) || !job.changed[2] || job.desired[2] != 4) return 77;
-        job.modeChanged = 1; job.failed = 1; state.value[2] = 6;
-        captureUnconfirmedDraft(&job);
-        if (!savedDraft.keepMarks[2] || savedDraft.keyVal[2] != 4) return 85;
+        if (!reconcileSensorTargetsAfterModeChange(simulateResetFpsRead) || job.changed[2]) return 198;
+        /* P1-05 & P1-B: With Frame Sync OFF, DPI change resets FPS; drifted sensor target is preserved in draft */
+        {
+            unsigned char prevFsFlags = state.fs.flags;
+            state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING);
+            if (!collect() || !job.stagesChanged || job.changed[2]) return 76;
+            if (!reconcileSensorTargetsAfterModeChange(simulateResetFpsRead) || !job.changed[2] || job.desired[2] != 4) return 77;
+            job.modeChanged = 1; job.failed = 1; state.value[2] = 6;
+            captureUnconfirmedDraft(&job);
+            if (!savedDraft.keepMarks[2] || savedDraft.keyVal[2] != 4) return 85;
+            state.fs.flags = prevFsFlags;
+        }
         state.value[2] = 4; savedDraft.active = 0; clearChanges(); render();
         /* P1-06 & P1-C: Map draft saved by logical ID; reconnect requests mapping reload and restores by ID */
         mapDirty = 1; mapLayer = 1; mapTarget = 2; mapDonor = 3;
@@ -1126,12 +1238,17 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         ratePersistPending = 1; ratePersistTarget = 1000; syncRatePersistState(NULL, 0);
         if (ratePersistPending) return 92;
         clearChanges(); render();
-        /* P1-B: Partial polling failure (runtime changed, persist failed) still preserves drifted sensor target */
-        choose(200, 6); handleControl(200, CBN_SELCHANGE); /* 8000 Hz */
-        if (!collect() || !job.changed[0] || job.stagesChanged || !job.hasTarget[2]) return 93;
-        job.modeChanged = 1; job.failed = 1; job.succeeded[0] = 0; state.value[2] = 6;
-        captureUnconfirmedDraft(&job);
-        if (!savedDraft.keepMarks[0] || !savedDraft.keepMarks[2] || savedDraft.keyVal[2] != 4) return 94;
+        /* P1-B: Partial polling failure (runtime changed, persist failed) still preserves drifted sensor target when Frame Sync is OFF */
+        {
+            unsigned char prevFsFlags = state.fs.flags;
+            state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING);
+            choose(200, 6); handleControl(200, CBN_SELCHANGE); /* 8000 Hz */
+            if (!collect() || !job.changed[0] || job.stagesChanged || !job.hasTarget[2]) return 93;
+            job.modeChanged = 1; job.failed = 1; job.succeeded[0] = 0; state.value[2] = 6;
+            captureUnconfirmedDraft(&job);
+            if (!savedDraft.keepMarks[0] || !savedDraft.keepMarks[2] || savedDraft.keyVal[2] != 4) return 94;
+            state.fs.flags = prevFsFlags;
+        }
         state.value[2] = 4; savedDraft.active = 0; clearChanges(); render();
         /* P1-E: Stale DONE message from previous generation must not prematurely finish active job */
         busy = 1; activeGen = 2; InterlockedExchange(&doneGen, 0);

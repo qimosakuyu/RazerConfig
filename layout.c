@@ -42,7 +42,7 @@ static int layoutDpi(void)
         int wantH = MulDiv(437, 13 * dpi, 8 * 96);
         if (maxH > 300 && wantH > maxH) {
             int fitted = MulDiv(maxH, 8 * 96, 437 * 13);
-            if (fitted < 80) fitted = 80;
+            if (fitted < 68) fitted = 68; /* 576px work area: leave room for native window chrome */
             if (fitted < dpi) dpi = fitted;
         }
     }
