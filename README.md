@@ -2,16 +2,19 @@
 
 **Windows x64 · 公开正式版 v1.0.5** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.5) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
 
-### main 分支：回报率复测版 Polling RC2
+### 回报率复测版 Polling RC3 · [下载 / Download v1.0.6-rc3](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.6-rc3)
 
-**上面的 v1.0.5 下载不包含以下改动。** RC2 目前只作为源码候选，尚未在反馈问题的实体鼠标上复测。无需刷机。按下方命令构建后，窗口标题应含 Polling RC2。
+**上面的 v1.0.5 下载不包含以下改动。** RC3 是预发布版，尚未在反馈问题的实体鼠标上复测。无需刷机。请确认窗口标题含 Polling RC3。
 
-- 修正部分 1K 设备的协议选择，按已知机型区分两次设置与独立存储槽；0x00B3 的保存值由接收器确认，无法取得基线时不写入。兼容性参考 [OpenRazer 鼠标驱动](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c)，不代表厂商保证。
+- 覆盖驱动表内全部 84 个 PID 的离线模拟：83 个可调配置做回报率切换、模拟双档 DPI 和越界拒绝；0x0095 只测蓝牙回报率固定。测试配置是协议假设和能力表快照，不代表 84 台真机都支持这些命令。另测未知 PID 禁写。
+- 新增 Basilisk、Naga、Cobra、Orochi 等机型的经典协议优先路径，防止另一套接口回读成功却未改变出报。补齐 0x0091、0x009E 的第二条 V2 设置；0x00C3 使用接收器端确认存储值，不提升回报率上限。
+
+- 修正部分 1K 设备的协议选择，按已知机型区分两次设置与独立存储槽；0x00B3 和 0x00C3 在 V2 下的保存值由接收器确认，无法取得基线时不写入。兼容性参考 [OpenRazer 鼠标驱动](https://github.com/openrazer/openrazer/blob/master/driver/razermouse_driver.c)，不代表厂商保证。
 - 下拉框可能是未应用的草稿。底部显示 PID、协议和设备报告的回报率；设备读回 500 Hz 不证明电脑实际收到了 500 Hz 的移动事件。写入失败后先刷新，核对当前值和存储值，不能假设已成功回滚。
 - 从可写目录运行 RazerConfig.exe --zh --poll-log 可选择记录诊断。默认不记录；启用后在当前工作目录新建 poll-*.txt，含计时、PID、回报率命令与回复、测速汇总，不记录光标坐标或序列号，不上传。
 - 记录原档位，选定同一只鼠标和同一种连接，分别在 1000、500 Hz 下应用并刷新。每次重新进入第三页「主机回报间隔」，开始测速后持续画圈约 5 秒，保持窗口在前台。比较稳定读数和间隔（约 1 ms 与 2 ms）。完成后按需恢复原档位。该测量反映 Windows 移动事件，不是 USB 总线测量。
 
-**Development branch:** Polling RC2 is not the v1.0.5 release. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
+**Pre-release:** Polling RC3 is not the v1.0.5 release. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
 
 普通设置不需要刷机。帧同步不是所有鼠标的通用功能，仅在检测到兼容固件和设备时开放。此版本已做 Windows 离线回归，未用实体鼠标验证。8K 需单独开启。切换至帧同步会取消未应用的手动帧率选择，并显示已读取的预设值。
 
@@ -51,7 +54,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 pwsh -NoProfile -File .\build.ps1
 ```
 
-默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、`check-polling.c`、AMD64 PE 文件头与架构校验（不是数字签名）以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
+默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、`check-polling.c`、`check-pid-matrix.c`、AMD64 PE 文件头与架构校验（不是数字签名）以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
 
 可用 `RazerConfig.exe --preview --zh` 或 `--preview --en` 进行离线预览（不访问任何 HID 设备）。
 

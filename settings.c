@@ -461,13 +461,16 @@ static int readStoredOn(int rx, int *rate, int *status)
     return *rate != 0;
 }
 
+static int requiresSavedFF(int pid)
+{
+    return pid == 0x00B3 || pid == 0x00C3;
+}
+
 static int readPollingStoredV2(int *rate, int *useRx, int *outStatus)
 {
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-    /* The standalone HyperPolling receiver can mirror the live mouse
-       value on 1F. Its paired SET belongs on FF. Never infer a writable
-       FF path from a mouse reply or fall through an FF timeout. */
-    int rx = dev->pid == 0x00B3, st = -1;
+    /* 1F may mirror live state; require the saved value from FF itself. */
+    int rx = requiresSavedFF(dev->pid), st = -1;
     if (!rate) return 0;
     *rate = 0;
     if (!readStoredOn(rx, rate, &st)) {
@@ -507,6 +510,16 @@ static int readPollingLegacy(int *result, int *status)
 static int preferLegacyRate(int pid)
 {
     switch (pid) {
+    case 0x008D: case 0x008F: case 0x0090: case 0x0096: /* Naga */
+    case 0x00A7: case 0x00A8: case 0x00B4: /* Naga V2 */
+    case 0x0085: case 0x0099: case 0x00AA: case 0x00AB: /* Basilisk */
+    case 0x00B9: case 0x00CB: case 0x00CC: case 0x00CD:
+    case 0x00D3: case 0x00D4: case 0x00D6: case 0x00D7:
+    case 0x0094: case 0x00E0: /* Orochi V2 receivers, not Bluetooth */
+    case 0x00AF: case 0x00B0: case 0x00DA: case 0x00DB: /* Cobra */
+    case 0x0077: case 0x0080: case 0x009A: /* Pro Click */
+    case 0x00C7: case 0x00C8: case 0x00D0: case 0x00D1:
+    case 0x009C: case 0x00A1: /* DeathAdder V2 */
     case 0x00A5: case 0x00A6: /* Viper V2 Pro */
     case 0x00B6: case 0x00B7: case 0x00C2: /* DeathAdder V3 Pro, not C3 */
     case 0x00C4: case 0x00C5: /* DeathAdder V3 HyperSpeed */
@@ -517,11 +530,11 @@ static int preferLegacyRate(int pid)
 }
 
 /* Some V2 firmwares require a second SET even though GET has no
-   independent slot 1. Never generalize this to other PIDs or to RX FF. */
+   independent slot 1. Only Viper 8KHz uses FF without a saved GET. */
 static int pairedRateSet(int pid)
 {
     switch (pid) {
-    case 0x009F: case 0x00B2: case 0x00BE: case 0x00BF:
+    case 0x0091: case 0x009E: case 0x009F: case 0x00B2: case 0x00BE: case 0x00BF:
     case 0x00C1: case 0x00E5: case 0x00E6: return 1;
     default: return 0;
     }
@@ -602,7 +615,7 @@ static void restorePolling(const PollingState *prior, int target, int secondSent
             (secondAck || (readStoredOn(prior->rx, &stored, NULL) && stored == target)))
             (void)setRateCode(prior->rx, 1, encodePollingV2Code(prior->stored));
     } else if (secondSent && restored && pairedRateSet(prior->pid)) {
-        (void)setRateCode(0, 1, encodePollingV2Code(prior->rate));
+        (void)setRateCode(prior->pid == 0x0091, 1, encodePollingV2Code(prior->rate));
     }
     (void)readPollingV2Fixed(0, prior->len, &live, NULL);
     if (prior->stored) (void)readStoredOn(prior->rx, &stored, NULL);
@@ -629,14 +642,14 @@ int writePollingChecked(int value, const PollingState *baseline)
         (void)commandStatus(0, 5, args, 1, out, NULL);
         return readPollingLegacy(&actual, NULL) && actual == value;
     }
+    if (requiresSavedFF(dev->pid) && (!old.rx || !old.stored)) return 0;
     if (old.rate == value && (!old.stored || old.stored == value)) return 1;
-    if (dev->pid == 0x00B3 && (!old.rx || !old.stored)) return 0;
     pair = old.stored || pairedRateSet(old.pid);
     if (!setRateCode(0, 0, code)) {
         restorePolling(&old, value, 0, 0);
         return 0;
     }
-    if (pair && !setRateCode(old.rx, 1, code)) {
+    if (pair && !setRateCode(old.rx || old.pid == 0x0091, 1, code)) {
         restorePolling(&old, value, 1, 0);
         return 0;
     }
