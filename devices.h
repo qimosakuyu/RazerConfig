@@ -56,14 +56,9 @@ static inline int copyWide(wchar_t *dst, size_t cap, const wchar_t *src) {
     size_t n;
     if (!dst || !cap) return 0;
     if (!src) { dst[0] = 0; return 1; }
-    n = wcslen(src);
-    if (n >= cap) {
-        memcpy(dst, src, (cap - 1) * sizeof(wchar_t));
-        dst[cap - 1] = 0;
-        return 0;
-    }
-    memcpy(dst, src, (n + 1) * sizeof(wchar_t));
-    return 1;
+    for (n = 0; n + 1 < cap && src[n]; n++) dst[n] = src[n];
+    dst[n] = 0;
+    return src[n] == 0;
 }
 static inline int appendWide(wchar_t *dst, size_t cap, const wchar_t *src) {
     size_t used, n;

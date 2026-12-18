@@ -246,6 +246,11 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
         (len && !args) || (unsigned)cls > 255 || (unsigned)cmd > 255) return 0;
     readOnly = (cmd & 0x80) != 0;
     if (cls == 0x0b && cmd == 0x86) {
+        const RazerDeviceInfo *spiDev = findKnownRazerDevice(activePid);
+        if (!spiDev || !devHasCap(spiDev, DEV_SPI_ALLOW)) {
+            if (replyStatus) *replyStatus = 5;
+            return 0;
+        }
         if (len == 4 && (t[9] == 1 || t[9] == 2)) {
             readOnly = t[9] == 2;
         } else if (len == 6 && t[9] == 0x10) {

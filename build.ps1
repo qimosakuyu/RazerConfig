@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$Compiler = 'gcc')
 
 $ErrorActionPreference = 'Stop'
@@ -37,8 +37,6 @@ if (-not $PSBoundParameters.ContainsKey('Compiler') -and $env:RAZERCONFIG_GCC) {
         $tccApp = Get-Command -Name 'tcc' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($tccApp) {
             $cc = $tccApp.Source
-        } elseif (Test-Path -LiteralPath 'D:\达妮娅工作区\tmp\_tcc_build\w64devkit\bin\gcc.exe' -PathType Leaf) {
-            $cc = 'D:\达妮娅工作区\tmp\_tcc_build\w64devkit\bin\gcc.exe'
         }
     }
 }
@@ -50,7 +48,7 @@ if ($name -eq 'tcc') {
     $gui = @('-Wl,-subsystem=gui')
 } elseif ($name -match '(^|-)gcc(-[0-9.]+)?$') {
     $warn = @('-Wall', '-Wextra', '-Werror')
-    $gui = @('-mwindows', '-Os', '-s')
+    $gui = @('-mwindows', '-Os', '-s', '-Wl,--no-insert-timestamp')
 } else {
     throw "Unsupported compiler: $name. Use MinGW gcc or x64 tcc."
 }

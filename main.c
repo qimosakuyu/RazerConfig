@@ -38,6 +38,14 @@ typedef struct {
     unsigned char table[38], ids[2][MAX_MAP_BUTTONS], records[2][MAX_MAP_BUTTONS][7], fw[80], rx[80], rxSlotVer[8];
 } Snapshot;
 
+/* Unknown is not OFF. A running loop can move P away from a named preset. */
+static int canStartFs(const Snapshot *s) {
+    if (s->hook != 1 || !s->fs.supported || s->fs.uncertain ||
+        (s->fs.flags & (FS_FLAG_RESTORE_PENDING | FS_FLAG_FAULT_LATCH))) return 0;
+    return (s->fs.flags & FS_FLAG_ENABLE) ||
+        (s->valid[2] && s->value[2] >= 4 && s->value[2] < FPS_PRESET_COUNT);
+}
+
 typedef struct {
     enum Action action;
     LONG gen;
@@ -139,6 +147,33 @@ static int currentMaxDpi(void) {
     return (state.maxDpi >= 100) ? state.maxDpi : 35000;
 }
 
+/* A first unsupported probe is not a failed confirmation of a known device.
+   Retain the last flags until a new 0x11 snapshot actually supersedes them. */
+static void fsReadFailed(FrameSyncInfo *fs, int status) {
+    fs->uncertain = status != 5 || fs->supported || frameSyncLocksFps(fs);
+    if (status == 5) fs->supported = 0;
+}
+
+static int refreshFs(FrameSyncInfo *fs) {
+    FrameSyncInfo fresh = {0};
+    if (!readFrameSync(&fresh)) {
+        fsReadFailed(fs, lastCommandStatus());
+        return 0;
+    }
+    fresh.uncertain = 0;
+    *fs = fresh;
+    return 1;
+}
+
+/* readAll zeroes its output. Never use the last status of an unrelated
+   battery, mapping or preset read as proof that Frame Sync is off. */
+static void keepFsGuard(Snapshot *next, const Snapshot *prior, int sameDevice) {
+    if (sameDevice && !next->fs.supported && (prior->fs.supported || frameSyncLocksFps(&prior->fs))) {
+        next->fs.flags = prior->fs.flags;
+        next->fs.uncertain = 1;
+    }
+}
+
 static void readAll(Snapshot *s) {
     memset(s, 0, sizeof *s);
     applyDeviceCapsForPid(s, connectedPid());
@@ -169,7 +204,7 @@ static void readAll(Snapshot *s) {
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
     s->hook = s->spiAllowed ? probeSensorHook() : 0;
-    if (s->spiAllowed && s->hook == 1) readFrameSync(&s->fs);
+    if (s->spiAllowed && s->hook == 1) refreshFs(&s->fs);
     s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting);
     if (s->valid[11]) {
@@ -271,42 +306,45 @@ static DWORD WINAPI perform(void *arg) {
         job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
         job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
         job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
-    } else if (job.action == FS_APPLY) {
-        FrameSyncInfo tmp;
+    } else if (job.action == FS_APPLY || job.action == FS_RESET || job.action == FS_REFRESH) {
+        FrameSyncInfo *fs = &job.after.fs;
         job.after = job.before;
-        job.fsOk = writeFrameSyncConfig(job.fsMode, job.fsMargin, job.fsSpan, job.fsResetFault);
-        if (job.fsOk) {
-            if (readFrameSync(&tmp)) job.after.fs = tmp;
-            else {
-                job.fsOk = 0;
-                if (lastCommandStatus() == 5) job.after.fs.supported = 0;
+        job.fsOk = 0;
+        if (job.action == FS_APPLY) {
+            unsigned want = job.fsMode == 2 ? (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K) :
+                            job.fsMode == 1 ? FS_FLAG_ENABLE : 0;
+            if (job.fsMode == 0 || canStartFs(&job.before)) {
+                int ack;
+                fs->uncertain = 1;
+                ack = writeFrameSyncConfig(job.fsMode, job.fsMargin, job.fsSpan, job.fsResetFault);
+                /* Read even on a lost ACK. Never promote a failed write to success. */
+                if (refreshFs(fs) && ack) {
+                    job.fsOk = (fs->flags & (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K)) == want &&
+                        fs->targetMargin == job.fsMargin && fs->pSpan == job.fsSpan &&
+                        !(fs->flags & FS_FLAG_RESTORE_PENDING) &&
+                        !(job.fsMode && (fs->flags & (FS_FLAG_MANUAL_P | FS_FLAG_FAULT_LATCH))) &&
+                        !(job.fsResetFault && (fs->flags & FS_FLAG_FAULT_LATCH));
+                }
             }
-        }
-    } else if (job.action == FS_RESET) {
-        FrameSyncInfo tmp;
-        int faultLatched = (job.before.fs.flags & FS_FLAG_FAULT_LATCH) != 0;
-        job.after = job.before;
-        if (readFrameSync(&tmp)) {
-            job.after.fs = tmp;
-            faultLatched = (tmp.flags & FS_FLAG_FAULT_LATCH) != 0;
-        }
-        if (faultLatched)
-            job.fsOk = writeFrameSyncConfig(0, job.fsMargin, job.fsSpan, 1) && resetFrameSyncTelemetry();
-        else
-            job.fsOk = resetFrameSyncTelemetry();
-        if (job.fsOk) {
-            if (readFrameSync(&tmp)) job.after.fs = tmp;
-            else {
-                job.fsOk = 0;
-                if (lastCommandStatus() == 5) job.after.fs.supported = 0;
+        } else if (job.action == FS_RESET) {
+            if (refreshFs(fs)) {
+                int clear = (fs->flags & (FS_FLAG_FAULT_LATCH | FS_FLAG_RESTORE_PENDING)) != 0;
+                int margin = fs->targetMargin >= 6 && fs->targetMargin <= 60 ? fs->targetMargin : 18;
+                int span = fs->pSpan >= 1 && fs->pSpan <= 20 ? fs->pSpan : 6;
+                int ack;
+                fs->uncertain = 1;
+                ack = (!clear || writeFrameSyncConfig(0, margin, span, 1)) && resetFrameSyncTelemetry();
+                if (refreshFs(fs) && ack) {
+                    job.fsOk = !(fs->flags & (FS_FLAG_FAULT_LATCH | FS_FLAG_RESTORE_PENDING)) &&
+                        !(clear && (fs->flags & (FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K))) &&
+                        !fs->faultTotal && ((fs->flags & FS_FLAG_ENABLE) || (!fs->p2pErrUs && !fs->adjustCnt));
+                }
             }
+        } else {
+            job.fsOk = refreshFs(fs);
         }
-    } else if (job.action == FS_REFRESH) {
-        FrameSyncInfo tmp;
-        job.after = job.before;
-        job.fsOk = readFrameSync(&tmp);
-        if (job.fsOk) job.after.fs = tmp;
-        else if (lastCommandStatus() == 5) job.after.fs.supported = 0;
+        if (!frameSyncLocksFps(fs) && job.after.hook == 1)
+            job.after.valid[2] = readSetting(2, &job.after.value[2]);
     } else {
         job.modeChanged = 0;
         /* Phase 1: DPI stages & native settings (which may reload sensor mode tables). */
@@ -330,6 +368,10 @@ static DWORD WINAPI perform(void *arg) {
                 job.failed++;
             for (k = 0; k < KEYS && !job.failed; k++) {
                 if (!job.changed[k] || !needsSensorHook(k) || !job.before.valid[k]) continue;
+                if (k == 2 && frameSyncLocksFps(&job.before.fs)) {
+                    job.failed++;
+                    break;
+                }
                 if (!applySingleKey(k)) job.failed++;
             }
         }
@@ -363,6 +405,7 @@ static DWORD WINAPI perform(void *arg) {
             }
         }
         readAll(&job.after);
+        keepFsGuard(&job.after, &job.before, 1);
         if (job.copyMap && job.after.fwOK) {
             int cnt0 = 0, cnt1 = 0;
             job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
@@ -528,7 +571,7 @@ static void formatModelName(int pid, wchar_t *out, size_t cap) {
 static void renderFrameSync(void) {
     int editable = isDeviceEditable();
     int canWrite = editable && state.fs.supported;
-    int canRead = online && state.fs.supported;
+    int canRead = online && state.spiAllowed && state.hook == 1 && (state.fs.supported || state.fs.uncertain);
     int modeSel = 0;
     wchar_t tel[512];
     SendMessageW(ui(601), CB_RESETCONTENT, 0, 0);
@@ -543,7 +586,7 @@ static void renderFrameSync(void) {
         integerText(603, state.fs.pSpan >= 1 && state.fs.pSpan <= 20 ? state.fs.pSpan : 6);
         SetWindowTextW(ui(600), canWrite
             ? tr(L"v1.17.00 Frame Sync detected. Cold boot defaults OFF; zero runtime Flash writes.",
-                 L"已检测到 v1.17.00 硬件帧同步固件。冷启动默认关闭，全程零 Flash 写入，关闭即恢复原厂周期。")
+                 L"已检测到 v1.17.00 硬件帧同步固件。冷启动默认关闭，全程零 Flash 写入，关闭后按安全窗口恢复原厂周期。")
             : tr(L"v1.17.00 Frame Sync detected (read-only mode).",
                  L"已检测到 v1.17.00 硬件帧同步固件（当前为只读模式）。"));
         {
@@ -557,7 +600,9 @@ static void renderFrameSync(void) {
             else formatArray(modeBuf, L"0x%02X (%ls)", (unsigned)state.fs.activeMode, divTxt);
             if (state.fs.curP == 0xFF) copyWide(curBuf, 12, L"-");
             else formatArray(curBuf, L"%u", (unsigned)state.fs.curP);
-            if (state.fs.flags & FS_FLAG_FAULT_LATCH) stTxt = tr(L"FAULT LATCH (reset required)", L"故障锁存（需清零恢复）");
+            if (state.fs.uncertain) stTxt = tr(L"UNCONFIRMED (refresh telemetry)", L"设备状态未确认，请刷新遥测");
+            else if (state.fs.flags & FS_FLAG_FAULT_LATCH) stTxt = tr(L"FAULT LATCH (reset required)", L"故障锁存（需清零恢复）");
+            else if (state.fs.flags & FS_FLAG_RESTORE_PENDING) stTxt = tr(L"RESTORE PENDING (refresh soon)", L"待恢复原厂周期（请稍后刷新）");
             else if (!(state.fs.flags & FS_FLAG_ENABLE)) stTxt = tr(L"OFF (stock sensor timing)", L"关闭（原厂传感器周期）");
             else if (state.fs.flags & FS_FLAG_IDLE_HOLD) stTxt = tr(L"IDLE HOLD (integrator frozen)", L"静置保持（积分器冻结）");
             else if (state.fs.flags & FS_FLAG_LOCKED) stTxt = tr(L"LOCKED", L"已锁定 (LOCKED)");
@@ -586,18 +631,37 @@ static void renderFrameSync(void) {
                 (unsigned)state.fs.ftUs, (unsigned)state.fs.pSpan,
                 state.fs.lastErrUs, state.fs.p2pErrUs, state.fs.adjustCnt, state.fs.faultTotal,
                 state.fs.slotUs, state.fs.lastEdgeUs, state.fs.lastReadUs);
+            if (state.fs.ftUs > 12 && state.fs.targetMargin > state.fs.ftUs - 12) {
+                wchar_t clampNote[128];
+                formatArray(clampNote,
+                    tr(L"\nEffective Target: %uus (clamped from %uus by %uus frame period)",
+                       L"\n实际生效提前量：%uus（请求 %uus，帧周期 %uus）"),
+                    (unsigned)(state.fs.ftUs - 12), (unsigned)state.fs.targetMargin, (unsigned)state.fs.ftUs);
+                appendWide(tel, sizeof(tel) / sizeof(tel[0]), clampNote);
+            }
             SetWindowTextW(ui(607), tel);
         }
     } else {
         choose(601, 0);
         SetWindowTextW(ui(602), L"18");
         SetWindowTextW(ui(603), L"6");
-        SetWindowTextW(ui(600), tr(
-            L"Frame Sync unavailable (requires Viper V3 Pro v1.17.00-r3b+ firmware). Controls locked.",
-            L"当前固件不支持硬件帧同步（需要 Viper V3 Pro v1.17.00-r3b 及以上固件），控件已只读锁定。"));
-        SetWindowTextW(ui(607), tr(
-            L"No v1.17.00 Frame Sync telemetry available on current device.",
-            L"当前设备未返回 v1.17.00 帧同步遥测数据。"));
+        if (state.fs.uncertain) {
+            SetWindowTextW(ui(600), canRead
+                ? tr(L"Frame Sync state unconfirmed (transient read error). Click Refresh Telemetry to retry.",
+                     L"硬件帧同步状态未确认（通信瞬时失败），请点击“刷新遥测”重试。")
+                : tr(L"Frame Sync state unconfirmed (device offline or hook read failed). Wake/reconnect and click Refresh.",
+                     L"硬件帧同步状态未确认（设备离线或钩子读取失败），请唤醒/重连后点击顶部“刷新”。"));
+            SetWindowTextW(ui(607), tr(
+                L"Frame Sync telemetry unconfirmed; FPS preset remains locked until verified.",
+                L"帧同步遥测尚未确认；在刷新确认前已锁定传感器帧率预设。"));
+        } else {
+            SetWindowTextW(ui(600), tr(
+                L"Frame Sync unavailable (requires Viper V3 Pro v1.17.00-r3b+ firmware). Controls locked.",
+                L"当前固件不支持硬件帧同步（需要 Viper V3 Pro v1.17.00-r3b 及以上固件），控件已只读锁定。"));
+            SetWindowTextW(ui(607), tr(
+                L"No v1.17.00 Frame Sync telemetry available on current device.",
+                L"当前设备未返回 v1.17.00 帧同步遥测数据。"));
+        }
     }
     EnableWindow(ui(601), canWrite);
     EnableWindow(ui(602), canWrite);
@@ -605,6 +669,10 @@ static void renderFrameSync(void) {
     EnableWindow(ui(604), canWrite);
     EnableWindow(ui(605), canWrite);
     EnableWindow(ui(606), canRead);
+    if (ui(202)) {
+        int fsActive = frameSyncLocksFps(&state.fs);
+        EnableWindow(ui(202), editable && state.hook == 1 && state.valid[2] && !fsActive);
+    }
 }
 
 static void render(void) {
@@ -815,6 +883,7 @@ static int collectInto(Job *dst) {
 
     /* Record known sensor-hook targets only when hook is confirmed active. */
     for (k = 0; k < KEYS; k++) {
+        if (k == 2 && frameSyncLocksFps(&state.fs)) continue;
         if (needsSensorHook(k) && state.hook == 1 && state.valid[k] && state.value[k] >= 0) {
             dst->hasTarget[k] = 1;
             dst->wantTarget[k] = state.value[k];
@@ -827,6 +896,9 @@ static int collectInto(Job *dst) {
         if (!marks[k] && !rateNeedsPersist) continue;
         if (needsSensorHook(k) && (state.hook != 1 || !state.valid[k])) continue;
         if (k == 10 && choice(201) != 3) continue;
+        if (k == 2 && frameSyncLocksFps(&state.fs)) {
+            marks[2] = 0; continue;
+        }
         if (k == 2 && choice(202) >= FPS_PRESET_COUNT) {
             /* Custom/Unlisted placeholder is read-only; do not block other edits or export. */
             continue;
