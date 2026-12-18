@@ -20,6 +20,8 @@
 enum {
     POLL_AUTO = 0,     /* Probe V2 (00:C0), fall back to legacy (00:85/00:05) on fallback status. */
     POLL_V2_ONLY = 1,  /* V2 (00:C0/00:40) only; never fall back to legacy 00:05 writes. */
+    POLL_PROFILE = 3,  /* 00:8E/0E, profile 1, divisor in byte 1. */
+    POLL_STANDARD = 4, /* 00:85/05 only. */
     POLL_BT_FIXED = 2  /* Bluetooth fixed 125 Hz read-only; skip polling probes and writes. */
 };
 
@@ -36,6 +38,26 @@ typedef struct {
 static inline int devHasCap(const RazerDeviceInfo *dev, unsigned int cap)
 {
     return dev && ((dev->caps & cap) != 0);
+}
+
+/* The three conservative paths have no confirmed 250 Hz setting. */
+static inline int rateOptionAllowed(int pid, int hz)
+{
+    return hz != 250 || (pid != 0x00EA && pid != 0x00E8 && pid != 0x00E7);
+}
+
+/* Mouse Dock V2 Pro: two slots, one active, explicitly observed peers only. */
+static inline int dockRatePeer(const unsigned char out[80])
+{
+    int pid=0;
+    if (out[0]!=2) return 0;
+    for (int i=1;i<=4;i+=3) {
+        if (out[i]==0) continue;
+        if (out[i]!=1 || pid) return 0;
+        pid=((int)out[i+1]<<8) | out[i+2];
+        if (pid!=0x00E3 && pid!=0x00E8) return 0;
+    }
+    return pid;
 }
 
 static inline int devCanQueryCharge(const RazerDeviceInfo *dev)

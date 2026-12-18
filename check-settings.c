@@ -40,6 +40,8 @@ static int mockLodBadHeader = 0;    /* 1 = 0B:8B/0B:85 returns wrong header out[
 #define CHECK(x) do { ++sent; if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(2); } } while (0)
 
 int connectedPid(void) { return pid; }
+/* This legacy mock has no paired dock. Real transport path: check-pid-matrix.c. */
+int setDockRateForPeer(int expected, int code) { (void)expected; (void)code; return 0; }
 int lastCommandStatus(void) { return mockStatus; }
 
 int receiverCommandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
