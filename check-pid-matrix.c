@@ -89,6 +89,11 @@ static const Profile profiles[] = {
     {0x00C7, 0x1F, 30000, 1000, DUAL   }, /* Pro Click V2 Vertical USB */
     {0x00C8, 0x1F, 30000, 1000, DUAL   }, /* Pro Click V2 Vertical */
     {0x00B3, 0x1F, 35000, 8000, FF_SAVE}, /* HyperPolling Wireless Dongle */
+    {0x00F1, 0x1F, 50000, 8000, SINGLE }, /* Dock V2 Pro, peer checked */
+    {0x00E7, 0x1F, 50000, 1000, LEGACY }, /* Naga V3 Pro cable */
+    {0x00E8, 0x1F, 50000, 1000, LEGACY }, /* Naga V3 Pro receiver */
+    {0x00EA, 0x1F, 33000, 1000, LEGACY }, /* Basilisk V4 HS profile, not 85 */
+    {0x00EB, 0x1F, 33000, 1000, SINGLE }, /* Basilisk V4 HS cable */
     {0x00A4, 0x1F, 35000, 8000, SAVE   }, /* Mouse Dock Pro */
     {0x006C, 0x3F, 16000, 1000, LEGACY }, /* Mamba Elite */
     {0x0073, 0x3F, 16000, 1000, LEGACY }, /* Mamba Wireless USB */
@@ -135,7 +140,39 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
         else goto invalid;
     } else if (!p[7] && k!=BT125) {
         switch(p[8]) {
+        case 0xbf:
+            if (model->pid!=0xf1 || len!=80 || tx!=0x1f) goto invalid;
+            p[9]=2; p[10]=1; p[11]=0; p[12]=0xe8;
+            p[13]=0; p[14]=p[15]=255;
+            if (fault==6) p[6]=4;
+            if (fault==7) p[13]=1;
+            if (fault==8) p[12]=0xa8;
+            if (fault==9 || (fault==10 && writes)) p[12]=0xe3;
+            if (fault==11) p[10]=0;
+            if (fault==12) p[9]=3;
+            if (fault==13) { p[10]=0; p[13]=1; p[14]=0; p[15]=0xe3; }
+            if (fault==14 && writes) p[12]=0xe3;
+            break;
+        case 0x8e:
+        case 0x0e:
+            if (model->pid!=0xea || tx!=0x1f || len!=2 || sel!=1) goto invalid;
+            if (p[8]==0x8e) {
+                if (code) goto invalid;
+                p[10]=(BYTE)(1000/endpoint);
+                if (fault==6) p[6]=1;
+                if (fault==7) p[9]=0;
+                if (fault==8) p[10]=4;
+                if (fault==9 && writes) p[10]=1;
+            } else {
+                if (code!=1 && code!=2 && code!=8) goto invalid;
+                endpoint=1000/code;
+                if (fault==1) return FALSE;
+            }
+            break;
         case 0x85:
+            if (model->pid==0xea) goto invalid;
+            if (model->pid==0xe7 && fault==6) { p[1]=5; break; }
+            if (model->pid==0xe7 && fault==7) { p[1]=4; break; }
             if (model->hz>1000) goto invalid; /* no V2-only fallback */
             if (len!=1 || tx!=model->tx) goto invalid;
             if (k==LEGACY || k==DUAL) p[9]=(BYTE)(1000/endpoint);
@@ -148,7 +185,10 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
             break;
         case 0xc0:
             if (sel>1 || (len!=1 && len!=2)) goto invalid;
+            if (model->pid==0xea || model->pid==0xe8 || model->pid==0xe7) goto invalid;
             if (k==LEGACY) { p[1]=5; break; }
+            if ((model->pid==0xeb || model->pid==0xe7 || model->pid==0xf1) &&
+                (len!=2 || sel || code)) goto invalid;
             if ((model->pid==0xe2 || model->pid==0xe3) && (len!=1 || sel!=0)) goto invalid;
             if (fault==4) { p[9]=1; p[10]=8; break; }
             if (fault==5) { p[1]=5; break; }
@@ -162,6 +202,7 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
             if (len!=2 || sel>1 || !code || code>64 || (code&(code-1)) || k==LEGACY)
                 goto invalid;
             if (tx!=(sel?secondTx:model->tx)) goto invalid;
+            if (fault==15 && model->pid==0xf1) { p[1]=1; break; }
             if (sel) {
                 saved=code;
                 if (k!=DUAL && live==saved) endpoint=8000/code;
@@ -170,7 +211,7 @@ static BOOLEAN WINAPI replyFake(HANDLE h, void *buf, ULONG n) {
                 live=code;
                 if (k==SINGLE) {
                     endpoint=8000/live;
-                    if (fault==1 && code==loseCode) return FALSE;
+                    if ((fault==1 && code==loseCode) || fault==14) return FALSE;
                 }
             }
             break;
@@ -208,6 +249,11 @@ static void runProfile(const Profile *f) {
     for (unsigned i=0;i<sizeof rates/sizeof *rates;i++) {
         PollingState baseline;
         if (rates[i]>f->hz || rates[i]==endpoint) continue;
+        if (rates[i]==250 && (f->pid==0xea || f->pid==0xe7 || f->pid==0xe8)) {
+            w=writes;
+            CHECK(!writeSetting(0,250) && writes==w);
+            continue;
+        }
         CHECK(readPollingState(&baseline) && baseline.rate==endpoint);
         w=writes;
         CHECK(writePollingChecked(rates[i],&baseline));
@@ -215,6 +261,44 @@ static void runProfile(const Profile *f) {
         CHECK(writes-w==(f->kind<=SINGLE?1:2));
         CHECK(writeSetting(0,rate) && writes-w==(f->kind<=SINGLE?1:2));
         steps++;
+    }
+    if (f->pid==0xea || f->pid==0xeb || f->pid==0xe7 || f->pid==0xe8 || f->pid==0xf1) {
+        BYTE args[4]={1,16,0,0},out[80];
+        int before=requests;
+        CHECK(devHasCap(activeDev,DEV_POLL_ONLY) && !devHasCap(activeDev,DEV_SPI_ALLOW));
+        CHECK(!command(4,6,args,4,out) && !command(0x0b,0x86,args,4,out));
+        CHECK(!command(0,0x40,args,2,out) && !command(0,0x0e,args,2,out));
+        args[0]=0; args[1]=1;
+        CHECK(!command(0,0x40,args,2,out));
+        CHECK(before==requests);
+        if (f->pid==0xea) {
+            for (int n=6;n<=8;n++) { setup(f); fault=n; CHECK(!writeSetting(0,500) && !writes && !bad); }
+            setup(f); fault=9; CHECK(!writeSetting(0,500) && writes==1 && !bad);
+            setup(f); fault=1; CHECK(writeSetting(0,500) && endpoint==500 && writes==1 && !bad);
+        }
+        if (f->pid==0xe7) {
+            PollingState prev;
+            setup(f); CHECK(readPollingState(&prev) && !prev.len);
+            fault=6; CHECK(!writePollingChecked(500,&prev) && !writes);
+            CHECK(!writeSetting(0,500) && !writes && endpoint==1000 && !bad);
+            setup(f); fault=7; CHECK(!writeSetting(0,500) && !writes && !bad);
+        }
+        if (f->pid==0xf1) {
+            PollingState prev;
+            for (int n=6;n<=12;n++) {
+                if (n==9 || n==10) continue;
+                setup(f); fault=n; CHECK(!writeSetting(0,500) && !writes && !bad);
+            }
+            setup(f); CHECK(readPollingState(&prev) && prev.pairedPid==0xe8);
+            fault=9; CHECK(!writePollingChecked(500,&prev) && !writes);
+            setup(f); fault=10; CHECK(!writeSetting(0,500) && writes==1 && !bad);
+            setup(f); fault=14; CHECK(!writeSetting(0,500) && writes==1 && !bad);
+            setup(f); fault=13; CHECK(writeSetting(0,8000) && writes==1 && endpoint==8000 && !bad);
+            setup(f); fault=15; CHECK(!writeSetting(0,500) && writes==1 && endpoint==1000 && !bad);
+            setup(f); CHECK(!setDockRateForPeer(0xe3,16) && !writes && !bad);
+            CHECK(!setDockRateForPeer(0xe8,0x110) && !writes && !bad);
+        }
+        return;
     }
     if (f->pid==0xe2 || f->pid==0xe3) {
         BYTE args[4]={1,16,0,0},out[80];
@@ -333,5 +417,5 @@ static void highMatrix(void) {
     }
     printf("high-rate: normal=%d lost-ACK-restored=%d wired-total=%d cap-refused=%d failures=%d\n",
            normal,restored,wired,deniedHigh,failures);
-    CHECK(normal==390 && restored==390 && wired==300 && deniedHigh==219);
+    CHECK(normal==420 && restored==420 && wired==300 && deniedHigh==231);
 }

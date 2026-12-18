@@ -20,7 +20,7 @@ int readActiveStage(int *stage);
 int writeActiveStage(int stage);
 int readWirelessRateStored(int *rate);
 typedef struct {
-    int pid, rate, len, stored, rx;
+    int pid, rate, len, stored, rx, pairedPid;
 } PollingState;
 int readPollingState(PollingState *state);
 int writePollingChecked(int value, const PollingState *baseline);

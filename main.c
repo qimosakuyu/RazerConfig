@@ -435,7 +435,8 @@ static void renderRateReadback(void) {
     wchar_t text[112];
     int i = choice(200);
     int draft = i < 0 ? 0 : (int)SendMessageW(ui(200), CB_GETITEMDATA, i, 0);
-    const wchar_t *route = state.isBluetooth ? L"BT" : state.hasPollingV2 ? L"V2" : L"V1";
+    const wchar_t *route = state.isBluetooth ? L"BT" : state.pid==0x00EA ? L"P1" :
+                           state.hasPollingV2 ? L"V2" : L"V1";
     if (!online || !state.pid || !state.fwOK) text[0] = 0;
     else if (!state.valid[0])
         formatArray(text, tr(L"%04X | Rate unknown", L"%04X | 回报率未读到"), state.pid);
@@ -739,6 +740,12 @@ static void render(void) {
         else
             formatArray(s, L"%ls  •  %u.%u  •  %ls", model, state.fw[0], state.fw[1],
                         state.isWireless ? tr(L"Wireless", L"无线") : tr(L"Wired", L"有线"));
+        if (state.pid==0x00F1) {
+            const RazerDeviceInfo *peer=findKnownRazerDevice(state.polling.pairedPid);
+            appendWide(s, sizeof(s)/sizeof(s[0]), L" / ");
+            appendWide(s, sizeof(s)/sizeof(s[0]), state.valid[0] && peer ? peer->name :
+                       tr(L"Pairing unconfirmed", L"配对未确认"));
+        }
         if (devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY))
             appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  / Polling only", L"  / 仅回报率"));
         if (!editable) appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  •  Read-only", L"  •  只读"));
@@ -793,6 +800,7 @@ static void render(void) {
     SendMessageW(ui(200), CB_RESETCONTENT, 0, 0);
     for (i = 0; i < 7; i++) {
         int r = rateAll[i];
+        if (!rateOptionAllowed(state.pid,r)) continue;
         if (r > capHz && !(state.valid[0] && r == state.value[0])) continue;
         formatArray(s, L"%d Hz", r);
         item(200, s);

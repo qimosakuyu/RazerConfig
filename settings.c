@@ -5,6 +5,7 @@
 
 typedef unsigned char Byte;
 int connectedPid(void);
+int setDockRateForPeer(int expectedPid, int code);
 int lastCommandStatus(void);
 int command(int cls, int cmd, Byte *args, int len, Byte out[80]);
 int commandStatus(int cls, int cmd, Byte *args, int len, Byte out[80], int *outStatus);
@@ -505,6 +506,24 @@ static int readPollingLegacy(int *result, int *status)
     return 1;
 }
 
+/* The V4 HyperSpeed receiver addresses profile 1, not a V2 selector. */
+static int readProfileRate(int *rate)
+{
+    Byte a[2]={1,0}, out[80];
+    if (!commandStatus(0,0x8e,a,2,out,NULL) || out[0]!=1 ||
+        (out[1]!=1 && out[1]!=2 && out[1]!=8)) return 0;
+    *rate=1000/out[1];
+    return 1;
+}
+
+/* Two slots: count, then [connected, PID high, PID low] per slot.
+   Only the two directly observed V2 Dock pairings are enabled. */
+static int dockPeer(void)
+{
+    Byte a[80]={0}, out[80];
+    return commandStatus(0,0xbf,a,80,out,NULL) ? dockRatePeer(out) : 0;
+}
+
 /* Protocol order is model-specific, not a function of a responsive C0 alone.
    Reference: OpenRazer driver/razermouse_driver.c, read/write poll_rate.
    Use the documented 1K path first only for these known models. */
@@ -549,9 +568,13 @@ static int readRatePath(const RazerDeviceInfo *dev, int *rate, int *len)
     int st = -1, first = preferLegacyRate(dev->pid);
     *len = 0;
     if (devHasCap(dev, DEV_POLL_ONLY)) {
-        /* Basilisk V4 Pro: GET length 1, response [0, mask]. */
-        if (!readPollingV2Fixed(0, 1, rate, &st)) return 0;
-        *len = 1;
+        int size=(dev->pid==0x00E2 || dev->pid==0x00E3) ? 1 : 2;
+        if (dev->pollingProto==POLL_PROFILE) return readProfileRate(rate);
+        if (dev->pollingProto==POLL_STANDARD)
+            return readPollingLegacy(rate,&st) && rateOptionAllowed(dev->pid,*rate);
+        if (!readPollingV2Fixed(0,size,rate,&st) || *rate>dev->maxPollingHz ||
+            !rateOptionAllowed(dev->pid,*rate)) return 0;
+        *len=size;
         return 1;
     }
     if (first) {
@@ -572,7 +595,9 @@ int readPollingState(PollingState *p)
     if (!p->pid) return 0;
     dev = lookupRazerDevice(p->pid);
     if (dev->pollingProto == POLL_BT_FIXED) { p->rate = 125; return 1; }
+    if (p->pid==0x00F1 && !(p->pairedPid=dockPeer())) return 0;
     if (!readRatePath(dev, &p->rate, &p->len)) return 0;
+    if (p->pairedPid && dockPeer()!=p->pairedPid) return 0;
     if (p->len && devHasCap(dev, DEV_WIRELESS) && !devHasCap(dev, DEV_POLL_ONLY)) {
         int st = -1;
         if (!readPollingStoredV2(&p->stored, &p->rx, &st) && !isFallbackStatus(st)) return 0;
@@ -595,6 +620,12 @@ static int pollingRead(int *result)
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
     if (!connectedPid() || !result) return 0;
     if (dev->pollingProto == POLL_BT_FIXED) { *result = 125; return 1; }
+    if (dev->pid==0x00F1) {
+        PollingState p;
+        if (!readPollingState(&p) || !p.pairedPid) return 0;
+        *result=p.rate;
+        return 1;
+    }
     return readRatePath(dev, result, &len);
 }
 
@@ -614,8 +645,11 @@ static void restorePolling(const PollingState *prior, int target, int secondSent
     int live = 0, stored = 0, restored = 0;
     if (connectedPid() != prior->pid) return;
     if (readPollingV2Fixed(0, prior->len, &live, NULL) &&
-        live == target && live != prior->rate) {
-        (void)setRateCode(0, 0, encodePollingV2Code(prior->rate));
+        live == target && live != prior->rate &&
+        (!prior->pairedPid || dockPeer()==prior->pairedPid)) {
+        int code=encodePollingV2Code(prior->rate);
+        if (prior->pairedPid) (void)setDockRateForPeer(prior->pairedPid,code);
+        else (void)setRateCode(0,0,code);
         restored = 1;
     }
     if (secondSent && prior->stored) {
@@ -635,12 +669,19 @@ int writePollingChecked(int value, const PollingState *baseline)
     const RazerDeviceInfo *dev = findKnownRazerDevice(connectedPid());
     int attempt, pair, actual = 0, stored = 0;
     int code = encodePollingV2Code(value);
-    if (!dev || dev->pollingProto == POLL_BT_FIXED || !code || value > dev->maxPollingHz) return 0;
+    if (!dev || dev->pollingProto == POLL_BT_FIXED || !code || value > dev->maxPollingHz ||
+        !rateOptionAllowed(dev->pid,value)) return 0;
     if (!readPollingState(&old) || old.pid != dev->pid) return 0;
     if (baseline && (baseline->pid != old.pid || baseline->len != old.len ||
-        baseline->rx != old.rx || !!baseline->stored != !!old.stored ||
+        baseline->pairedPid != old.pairedPid || baseline->rx != old.rx || !!baseline->stored != !!old.stored ||
         (baseline->rate != old.rate && value != old.rate) ||
         (baseline->stored != old.stored && value != old.stored))) return 0;
+    if (dev->pollingProto==POLL_PROFILE) {
+        Byte args[2]={1,(Byte)(1000/value)}, out[80];
+        if (old.rate==value) return 1;
+        (void)commandStatus(0,0x0e,args,2,out,NULL);
+        return readProfileRate(&actual) && actual==value;
+    }
     if (!old.len) {
         Byte args[1], out[80];
         if (value > 1000) return 0;
@@ -653,7 +694,7 @@ int writePollingChecked(int value, const PollingState *baseline)
     if (requiresSavedFF(dev->pid) && (!old.rx || !old.stored)) return 0;
     if (old.rate == value && (!old.stored || old.stored == value)) return 1;
     pair = old.stored || pairedRateSet(old.pid);
-    if (!setRateCode(0, 0, code)) {
+    if (!(old.pairedPid ? setDockRateForPeer(old.pairedPid,code) : setRateCode(0,0,code))) {
         restorePolling(&old, value, 0, 0);
         return 0;
     }
@@ -662,9 +703,10 @@ int writePollingChecked(int value, const PollingState *baseline)
         return 0;
     }
     for (attempt = 0; attempt < 4; ++attempt) {
+        if (old.pairedPid && dockPeer()!=old.pairedPid) return 0;
         if (readPollingV2Fixed(0, old.len, &actual, NULL) && actual == value &&
             (!old.stored || (readStoredOn(old.rx, &stored, NULL) && stored == value)))
-            return 1;
+            return !old.pairedPid || dockPeer()==old.pairedPid;
     }
     restorePolling(&old, value, pair, pair);
     return 0;

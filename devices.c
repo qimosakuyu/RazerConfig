@@ -63,6 +63,8 @@ static const RazerDeviceInfo knownDevices[] = {
     /* Basilisk series. V4 Pro has different SET sequences over cable and radio. */
     { 0x00E2, L"Basilisk V4 Pro USB",           0x1F, POLL_V2_ONLY, 50000, 8000, DEV_HYPERPOLLING | DEV_POLL_ONLY },
     { 0x00E3, L"Basilisk V4 Pro Wireless",      0x1F, POLL_V2_ONLY, 50000, 8000, DEV_HYPERPOLLING | DEV_POLL_ONLY | DEV_WIRELESS },
+    { 0x00EA, L"Basilisk V4 HyperSpeed RX",     0x1F, POLL_PROFILE, 33000, 1000, DEV_POLL_ONLY | DEV_WIRELESS },
+    { 0x00EB, L"Basilisk V4 HyperSpeed USB",    0x1F, POLL_V2_ONLY, 33000, 1000, DEV_POLL_ONLY },
     { 0x0099, L"Basilisk V3",                   0x1F, POLL_AUTO,     26000, 1000, 0 },
     { 0x00CB, L"Basilisk V3 35K",               0x1F, POLL_AUTO,     35000, 1000, DEV_SPI_ALLOW },
     { 0x00AA, L"Basilisk V3 Pro USB",           0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },
@@ -89,6 +91,8 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00DB, L"Cobra HyperSpeed",              0x1F, POLL_AUTO,     26000, 1000, C_W },
 
     /* Naga series */
+    { 0x00E7, L"Naga V3 Pro USB",               0x1F, POLL_STANDARD,50000, 1000, DEV_POLL_ONLY },
+    { 0x00E8, L"Naga V3 Pro Wireless",          0x1F, POLL_STANDARD,50000, 1000, DEV_POLL_ONLY | DEV_WIRELESS },
     { 0x00A7, L"Naga V2 Pro USB",               0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },
     { 0x00A8, L"Naga V2 Pro Wireless",          0x1F, POLL_AUTO,     30000, 1000, C_W_SPI },
     { 0x00B4, L"Naga V2 HyperSpeed",            0x1F, POLL_AUTO,     30000, 1000, C_W_DRY },
@@ -110,6 +114,8 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00C7, L"Pro Click V2 Vertical USB",     0x1F, POLL_AUTO,     30000, 1000, C_U_BAT },
     { 0x00C8, L"Pro Click V2 Vertical",         0x1F, POLL_AUTO,     30000, 1000, C_W },
     { 0x00B3, L"HyperPolling Wireless Dongle",  0x1F, POLL_V2_ONLY,  35000, 8000, C_RX_8K },
+    /* Dock has no sensor of its own. No DPI or generic receiver writes. */
+    { 0x00F1, L"Mouse Dock V2 Pro",             0x1F, POLL_V2_ONLY, 50000, 8000, DEV_POLL_ONLY | DEV_HYPERPOLLING | DEV_WIRELESS },
     { 0x00A4, L"Mouse Dock Pro",                0x1F, POLL_V2_ONLY,  35000, 8000, C_RX_8K },
 
     /* Legacy / classic Razer mice */

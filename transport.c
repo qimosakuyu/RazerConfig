@@ -112,10 +112,10 @@ static void traceRateCommand(int tx, int cls, int cmd, const BYTE *args, int len
                              const BYTE *out, int ok, int status) {
     char line[144];
     if (rateTrace == INVALID_HANDLE_VALUE || cls || len < 1 || len > 2 ||
-        (cmd!=0xc0 && cmd!=0x40 && cmd!=0x85 && cmd!=5)) return;
+        (cmd!=0xc0 && cmd!=0x40 && cmd!=0x85 && cmd!=5 && cmd!=0x8e && cmd!=0x0e)) return;
     snprintf(line, sizeof(line), "%lu PID=%04X tx=%02X cmd=%02X len=%d args=%02X:%02X status=%d ok=%d reply=%02X:%02X\r\n",
              (unsigned long)GetTickCount(), activePid, tx, cmd, len, args && len>0 ? args[0]:0,
-             args && len==2 ? args[1]:0, status, ok, ok && out ? out[0]:0, ok && out && cmd==0xc0 ? out[1]:0);
+             args && len==2 ? args[1]:0, status, ok, ok && out ? out[0]:0, ok && out && (cmd==0xc0 || cmd==0x8e) ? out[1]:0);
     rateLine(line);
 }
 static int discoveredPids[DEVICE_LIMIT];
@@ -244,6 +244,8 @@ static BYTE packetXor(const BYTE *p) {
 }
 
 static int minReplyLen(int cls, int cmd, int reqLen) {
+    if (cls == 0 && cmd == 0x8e && activePid == 0x00EA) return 2;
+    if (cls == 0 && cmd == 0xbf && activePid == 0x00F1) return 7;
     if (cls == 0x00 && cmd == 0x81) return 2;
     if (cls == 0x00 && cmd == 0xc0) return reqLen == 1 ? 1 : 2;
     if (cls == 0x00 && cmd == 0x87) return 4;
@@ -267,8 +269,26 @@ static int matches(const BYTE *r, const BYTE *t) {
            r[8] == t[8] && r[89] == packetXor(r);
 }
 
-static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
-                          int len, BYTE *out, int *replyStatus) {
+/* Restricted models get only the polling payloads for their connection.
+   Validate the transport packet independently of the UI / settings checks. */
+static int rateOnlyPacket(int pid, int cmd, int len, const BYTE *args) {
+    int code = args[1];
+    if (pid == 0x00EA)
+        return cmd == 0x0e && len == 2 && args[0] == 1 &&
+               (code == 1 || code == 2 || code == 8);
+    if ((pid == 0x00E7 || pid == 0x00E8) && cmd == 5)
+        return len == 1 && (args[0] == 1 || args[0] == 2 || args[0] == 8);
+    if (cmd != 0x40 || len != 2 || !code || code > 64 || (code & (code-1))) return 0;
+    if (args[0] != 0 && !(pid == 0x00E3 && args[0] == 1)) return 0;
+    switch (pid) {
+    case 0x00EB: return code >= 8;
+    case 0x00E2: case 0x00E3: case 0x00F1: return 1;
+    default: return 0;
+    }
+}
+
+static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
+                           int len, BYTE *out, int *replyStatus, int dockBound) {
     BYTE t[REPORT_BYTES] = {0}, r[REPORT_BYTES];
     int attempt, poll, matched, readOnly;
     if (replyStatus) *replyStatus = ST_IO_ERROR;
@@ -299,9 +319,8 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
     /* A polling-only model must not implicitly unlock every known-device SET.
        Validate the copied packet, including the link-specific selector. */
     if (!readOnly && devHasCap(findKnownRazerDevice(activePid), DEV_POLL_ONLY)) {
-        if (txid != MOUSE_TX || cls != 0 || cmd != 0x40 || len != 2 ||
-            (t[9] != 0 && !(activePid == 0x00E3 && t[9] == 1)) ||
-            !t[10] || t[10] > 64 || (t[10] & (t[10] - 1))) {
+        if (txid != MOUSE_TX || cls != 0 || !rateOnlyPacket(activePid,cmd,len,t+9) ||
+            (activePid == 0x00F1 && !dockBound)) {
             if (replyStatus) *replyStatus = 5;
             return 0;
         }
@@ -388,12 +407,38 @@ static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args
         }
         /* For writes, ONLY retry when this exact attempt returned explicit BUSY
            (proving the write did not execute). Any timeout/unknown stops immediately. */
+        if (dockBound) break; /* Do not resend to a potentially different peer. */
         if (busyReply) continue;
         if (!readOnly) break;
         if (matched && r[1] != 1 && r[1] != 4) break;
         if (matched && r[1] == 1 && cls == 0x0b && cmd == 0x86) break;
     }
     return 0;
+}
+
+static int exchangeStatus(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
+                          int len, BYTE *out, int *replyStatus) {
+    return exchangeChecked(h,txid,cls,cmd,args,len,out,replyStatus,0);
+}
+
+/* Recheck the dock while holding the transport lock. No raw SET is allowed.
+   The dock protocol cannot make radio-side pairing changes atomic. */
+int setDockRateForPeer(int expectedPid, int code) {
+    BYTE req[80]={0}, reply[80], args[2]={0,(BYTE)code};
+    int ok=0, status=5;
+    enterTransport();
+    if (activePid==0x00F1 && activeTx==MOUSE_TX && expectedPid &&
+        code>0 && code<=64 && !(code & (code-1)) &&
+        exchangeStatus(active,MOUSE_TX,0,0xbf,req,80,reply,&status)) {
+        status=5;
+        if (dockRatePeer(reply)==expectedPid) {
+            ok=exchangeChecked(active,MOUSE_TX,0,0x40,args,2,reply,&status,1);
+            traceRateCommand(MOUSE_TX,0,0x40,args,2,reply,ok,status);
+        }
+    }
+    lastStatus=status;
+    LeaveCriticalSection(&guard);
+    return ok;
 }
 
 static int exchange(HANDLE h, int txid, int cls, int cmd, const BYTE *args,

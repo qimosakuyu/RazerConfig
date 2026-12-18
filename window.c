@@ -1,7 +1,7 @@
 #include "profile.c"
 
 typedef struct {
-    int active;
+    int active, pairedPid;
     wchar_t devicePath[512];
     int hasStageDraft, keepActive, keepCount, keepActiveDirty;
     int keepStageDirty[5];
@@ -106,6 +106,7 @@ static void retainDormantSensorDrafts(const Job *doneJob) {
     }
     memset(&savedDraft, 0, sizeof savedDraft);
     lstrcpynW(savedDraft.devicePath, selectedPath, 512);
+    savedDraft.pairedPid=prev.pairedPid;
     if (prev.hasStageDraft && !doneJob->before.stagesOK) {
         savedDraft.hasStageDraft = 1;
         savedDraft.keepActive = prev.keepActive;
@@ -147,12 +148,14 @@ static void retainDormantSensorDrafts(const Job *doneJob) {
 
 static void captureUnconfirmedDraft(const Job *doneJob) {
     SavedDraft prev = savedDraft;
-    int keepPrev = prev.active && wcscmp(prev.devicePath, selectedPath) == 0;
+    int keepPrev = prev.active && wcscmp(prev.devicePath, selectedPath) == 0 &&
+                   prev.pairedPid == doneJob->before.polling.pairedPid;
     int i, any = 0;
     int editIDs[5] = {207, 208, 209, 210, 211};
     memset(&savedDraft, 0, sizeof savedDraft);
     lstrcpynW(savedDraft.devicePath, selectedPath, 512);
 
+    savedDraft.pairedPid=doneJob->before.polling.pairedPid;
     if (doneJob->stagesChanged && !doneJob->stagesSucceeded) {
         savedDraft.hasStageDraft = 1;
         savedDraft.keepActive = pendingActive;
@@ -262,7 +265,9 @@ static void restoreMapDraftOnly(void) {
 
 static void restoreSavedDraftIfMatching(void) {
     int i, maxDpi = currentMaxDpi();
-    if (!savedDraft.active || wcscmp(savedDraft.devicePath, selectedPath) != 0) return;
+    if (!savedDraft.active || wcscmp(savedDraft.devicePath, selectedPath) != 0 ||
+        savedDraft.pairedPid!=state.polling.pairedPid ||
+        (savedDraft.pairedPid && !state.valid[0])) return;
     rendering = 1;
     if (savedDraft.hasStageDraft && state.stagesOK) {
         pendingActive = savedDraft.keepActive;
@@ -399,6 +404,7 @@ static int verifyFinalApplySnapshot(Job *doneJob) {
             if (k == 0) {
                 const Snapshot *prev = &doneJob->before;
                 if (prev->pid && (prev->pid != state.pid || prev->polling.len != state.polling.len ||
+                    prev->polling.pairedPid != state.polling.pairedPid ||
                     prev->polling.rx != state.polling.rx ||
                     prev->hasPollingV2Stored != state.hasPollingV2Stored)) ok = 0;
                 if (state.hasPollingV2Stored &&
@@ -549,7 +555,11 @@ static void done(void) {
             captureUnconfirmedDraft(&job);
             clearChanges(); render();
             restoreSavedDraftIfMatching();
-            if (!state.fwOK && rollbackWarn)
+            if (job.before.polling.pairedPid && state.fwOK &&
+                (job.before.polling.pairedPid!=state.polling.pairedPid || !state.valid[0]))
+                formatArray(msg, tr(L"Dock pairing changed or unknown. Refresh before retrying.",
+                                    L"底座配对已变化或未确认，刷新后再试。"));
+            else if (!state.fwOK && rollbackWarn)
                 formatArray(msg, tr(L"Device disconnected and partial register rollback unconfirmed; unconfirmed edits kept.",
                                     L"最终读回前设备断开，且部分寄存器回滚未确认；未确认编辑已保留。"));
             else if (!state.fwOK)
@@ -572,7 +582,8 @@ static void done(void) {
     } else {
         syncRatePersistState(&job, sameDevice);
         clearChanges(); render();
-        if (online && savedDraft.active && wcscmp(savedDraft.devicePath, selectedPath) == 0) {
+        if (online && savedDraft.active && wcscmp(savedDraft.devicePath, selectedPath) == 0 &&
+            savedDraft.pairedPid==state.polling.pairedPid && (!savedDraft.pairedPid || state.valid[0])) {
             restoreSavedDraftIfMatching();
             status(tr(L"Device reconnected; unconfirmed edits restored.", L"设备已重连，未确认的编辑已恢复。"));
         } else {
@@ -657,7 +668,7 @@ static void handleControl(int id, int event) {
         EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
         choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, target, 0); choose(513, donor);
         rendering = 0; syncCurveControlsForMode(); inputsChanged();
-        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC4");
+        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC5");
         status(offline ? tr(L"Offline preview", L"离线预览") : connectionStatus(job.wirelessNoReply));
         return;
     }
@@ -1099,7 +1110,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         AdjustWindowRect(&rect, style, FALSE);
         w = CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName,
-            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC4",
+            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC5",
             style, CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
             NULL, NULL, instance, NULL);
     }
@@ -1603,6 +1614,39 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 if ((i==1 || i==2) && (IsWindowEnabled(ui(109)) || IsWindowEnabled(ui(215)) ||
                     IsWindowEnabled(ui(601)) || IsWindowEnabled(ui(420)))) return 220;
             }
+            state=prior;
+        }
+        {
+            Snapshot prior=state;
+            const int ids[]={0xe7,0xe8,0xea,0xeb,0xf1};
+            for (int i=0;i<5;i++) {
+                memset(&state,0,sizeof state);
+                applyDeviceCapsForPid(&state,ids[i]);
+                state.valid[0]=state.fwOK=1;
+                state.hasPollingV2=i>=3;
+                state.polling.pairedPid=i==4?0xe8:0;
+                state.value[0]=1000;
+                render();
+                if (SendMessageW(ui(200),CB_GETCOUNT,0,0)!=(i<3?3:i==3?4:7) ||
+                    SendMessageW(ui(200),CB_GETITEMDATA,1,0)!=(i<3?500:250) ||
+                    !IsWindowEnabled(ui(200)) || IsWindowEnabled(ui(109)) ||
+                    IsWindowEnabled(ui(601)) || IsWindowEnabled(ui(420))) return 221;
+                choose(200,1); marks[0]=1;
+                if (!collect() || !job.changed[0] || job.desired[0]!=(i<3?500:250)) return 222;
+                clearChanges();
+            }
+            {
+                SavedDraft prev=savedDraft;
+                choose(200,1); marks[0]=1;
+                if (!collect()) return 224;
+                captureUnconfirmedDraft(&job);
+                state.polling.pairedPid=0xe3;
+                clearChanges(); render(); restoreSavedDraftIfMatching();
+                if (marks[0] || choice(200)!=3) return 225;
+                savedDraft=prev;
+            }
+            state.valid[0]=0; state.polling.pairedPid=0; render();
+            if (IsWindowEnabled(ui(200))) return 223;
             state=prior;
         }
         /* Multi-device UI capability tests (DeathAdder V3 8K, Basilisk V3 1K 11-btn, Legacy !hasDpiStages) */
