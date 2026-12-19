@@ -1,6 +1,9 @@
 /* Foreground WM_INPUT arrival timing for the selected PnP container. */
 typedef struct {DWORD cb; GUID guid;DWORD flags;ULONG_PTR reserved;} InterfaceInfo;
 typedef struct {GUID fmt;DWORD pid;} Property;
+#ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
+#define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
+#endif
 static int containerId(LPCWSTR path,GUID *value){
  static HMODULE lib;HANDLE set;InterfaceInfo iface={0},node={0};DWORD size=0,type=0;int ok=0;
  static const Property container={{0x8c7ed206,0x3f8a,0x4827,{0xb3,0xab,0xae,0x9e,0x1f,0xae,0xfc,0x6c}},2};
@@ -9,7 +12,7 @@ static int containerId(LPCWSTR path,GUID *value){
  BOOL(WINAPI *detail)(HANDLE,InterfaceInfo*,void*,DWORD,DWORD*,InterfaceInfo*);
  BOOL(WINAPI *property)(HANDLE,InterfaceInfo*,const Property*,DWORD*,BYTE*,DWORD,DWORD*,DWORD);
  BOOL(WINAPI *destroy)(HANDLE);
- if(!lib)lib=LoadLibraryW(L"setupapi.dll");
+ if(!lib)lib=LoadLibraryExW(L"setupapi.dll",NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
  if(!lib)return 0;
  create=(void*)GetProcAddress(lib,"SetupDiCreateDeviceInfoList");open=(void*)GetProcAddress(lib,"SetupDiOpenDeviceInterfaceW");
  detail=(void*)GetProcAddress(lib,"SetupDiGetDeviceInterfaceDetailW");property=(void*)GetProcAddress(lib,"SetupDiGetDevicePropertyW");destroy=(void*)GetProcAddress(lib,"SetupDiDestroyDeviceInfoList");
