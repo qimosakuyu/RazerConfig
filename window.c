@@ -2067,8 +2067,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 render();
                 if (SendMessageW(ui(200),CB_GETCOUNT,0,0)!=(i<3?3:i==3?4:7) ||
                     SendMessageW(ui(200),CB_GETITEMDATA,1,0)!=(i<3?500:250) ||
-                    !IsWindowEnabled(ui(200)) || IsWindowEnabled(ui(109)) ||
+                    !IsWindowEnabled(ui(200)) || (i == 4 ? IsWindowEnabled(ui(109)) : !IsWindowEnabled(ui(109))) ||
                     IsWindowEnabled(ui(601)) || IsWindowEnabled(ui(420))) return 221;
+                if (i == 1) {
+                    state.stagesOK = 1; state.hasDpiStages = 1; state.table[2] = 5; state.table[1] = 3;
+                    state.mapOK[0] = state.mapOK[1] = 1; state.mapCount = 33;
+                    for (int mi = 0; mi < 33; mi++) state.ids[0][mi] = state.ids[1][mi] = (unsigned char)(mi + 1);
+                    render();
+                    if (!IsWindowEnabled(ui(420)) || !IsWindowEnabled(ui(215)) ||
+                        SendMessageW(ui(511), LB_GETCOUNT, 0, 0) != 33) return 221;
+                }
                 choose(200,1); marks[0]=1;
                 if (!collect() || !job.changed[0] || job.desired[0]!=(i<3?500:250)) return 222;
                 clearChanges();

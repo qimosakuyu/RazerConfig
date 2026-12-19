@@ -1,4 +1,4 @@
-﻿#include <stdio.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "settings.h"
@@ -311,6 +311,16 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
             st = 2; ok = 1;
             out[0] = (B)sel;
             out[1] = (B)rates[sel];
+            goto done;
+        }
+        if (cmd == 0x8e || cmd == 0x0e) {
+            if (pid != 0x00ea || n != 2 || a[0] != 1) { st = 5; goto done; }
+            if (cmd == 0x0e) {
+                if (a[1] != 1 && a[1] != 2 && a[1] != 8) { st = 5; goto done; }
+                ++writes; rates[0] = a[1];
+            }
+            st = 2; ok = 1;
+            out[0] = 1; out[1] = (B)rates[0];
             goto done;
         }
         /* A V2-only mock has no legacy divisor; never return its bit mask as one. */
@@ -853,6 +863,69 @@ int main(void) {
     CHECK(!writeFrameSyncConfig(1, 18, 6, 0) && !resetFrameSyncTelemetry());
     pid = 0x00FF;
     CHECK(!writeFrameSyncConfig(1, 18, 10, 1) && !resetFrameSyncTelemetry());
+    /* Unlocked RC5 profiles: 00EA/00EB (Basilisk V4 HS) & 00E7/00E8 (Naga V3 Pro, 33-button mapping); 00F1 stays poll-only */
+    {
+        const RazerDeviceInfo *dEA = findKnownRazerDevice(0x00EA);
+        const RazerDeviceInfo *dEB = findKnownRazerDevice(0x00EB);
+        const RazerDeviceInfo *dE7 = findKnownRazerDevice(0x00E7);
+        const RazerDeviceInfo *dE8 = findKnownRazerDevice(0x00E8);
+        const RazerDeviceInfo *dF1 = findKnownRazerDevice(0x00F1);
+        B mapIds[MAX_MAP_BUTTONS], mapRows[MAX_MAP_BUTTONS][7];
+        int mapCnt2 = 0;
+        CHECK(dEA && !devHasCap(dEA, DEV_POLL_ONLY) && !devHasCap(dEA, DEV_SPI_ALLOW) && devHasCap(dEA, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY));
+        CHECK(dEB && !devHasCap(dEB, DEV_POLL_ONLY) && !devHasCap(dEB, DEV_SPI_ALLOW) && devHasCap(dEB, DEV_BATTERY) && !devHasCap(dEB, DEV_WIRELESS));
+        CHECK(dE7 && !devHasCap(dE7, DEV_POLL_ONLY) && !devHasCap(dE7, DEV_SPI_ALLOW) && devHasCap(dE7, DEV_BATTERY) && !devHasCap(dE7, DEV_WIRELESS));
+        CHECK(dE8 && !devHasCap(dE8, DEV_POLL_ONLY) && !devHasCap(dE8, DEV_SPI_ALLOW) && devHasCap(dE8, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY));
+        CHECK(dF1 && devHasCap(dF1, DEV_POLL_ONLY) && !devHasCap(dF1, DEV_SPI_ALLOW));
+
+        pid = 0x00EA; mockDpiStages = 38; mockZeroStageReserved = 1; mockMapCount = 12; mockNoHook = 1;
+        rates[0] = 1; charging = 0; seconds = 300; pct = 51;
+        memset(stages, 0, sizeof stages);
+        stages[0] = 1; stages[1] = 3; stages[2] = 5;
+        for (int s = 0; s < 5; s++) {
+            int dpi = 400 << s;
+            stages[3 + 7 * s] = (B)(s + 1);
+            stages[4 + 7 * s] = (B)(dpi >> 8); stages[5 + 7 * s] = (B)(dpi & 255);
+            stages[6 + 7 * s] = (B)(dpi >> 8); stages[7 + 7 * s] = (B)(dpi & 255);
+        }
+        CHECK(readSetting(0, &v) && v == 1000 && writeSetting(0, 500) && readSetting(0, &v) && v == 500);
+        CHECK(!writeSetting(0, 250) && !writeSetting(0, 2000) && !readWirelessRateStored(&v));
+        CHECK(readStagesEx(prev, &hasStages) && hasStages && prev[2] == 5);
+        memcpy(d, prev, 38); d[4] = (33000 >> 8); d[5] = (33000 & 255); d[6] = (32000 >> 8); d[7] = (32000 & 255);
+        CHECK(writeStages(prev, d));
+        memcpy(prev, d, 38); d[4] = (33001 >> 8); d[5] = (33001 & 255);
+        CHECK(!writeStages(prev, d));
+        CHECK(readSetting(8, &v) && v == 300 && writeSetting(8, 301) && readSetting(8, &v) && v == 301);
+        CHECK(readSetting(9, &v) && v == 20 && writeSetting(9, 25) && readSetting(9, &v) && v == 25);
+        CHECK(readCharging(&v) && v == 0);
+        CHECK(readMappingEx(0, &mapCnt2, mapIds, mapRows) && mapCnt2 == 12 && mapIds[11] == 13);
+        CHECK(!readSetting(2, &v) && !writeSetting(2, 1));
+
+        pid = 0x00EB; mockPollingV2 = 1; mockDpiStages = 38; mockMapCount = 12; rates[0] = 8; charging = 1;
+        CHECK(readSetting(0, &v) && v == 1000 && writeSetting(0, 250) && readSetting(0, &v) && v == 250 && !writeSetting(0, 2000));
+        CHECK(readCharging(&v) && v == 1 && readMappingEx(0, &mapCnt2, mapIds, mapRows) && mapCnt2 == 12);
+        CHECK(!readSetting(2, &v));
+
+        for (int npid = 0x00E7; npid <= 0x00E8; npid++) {
+            pid = npid; mockDpiStages = 1; mockZeroStageReserved = 1; mockMapCount = 33; mockNoHook = 1;
+            rates[0] = 1; charging = (npid == 0x00E7);
+            CHECK(readSetting(0, &v) && v == 1000 && writeSetting(0, 500) && readSetting(0, &v) && v == 500);
+            CHECK(!writeSetting(0, 250) && !writeSetting(0, 2000) && !readWirelessRateStored(&v));
+            CHECK(readStagesEx(prev, &hasStages) && hasStages);
+            memcpy(d, prev, 38); d[4] = (50000 >> 8); d[5] = (50000 & 255); d[6] = (50000 >> 8); d[7] = (50000 & 255);
+            CHECK(writeStages(prev, d));
+            memcpy(prev, d, 38); d[4] = (50001 >> 8); d[5] = (50001 & 255);
+            CHECK(!writeStages(prev, d));
+            CHECK(readCharging(&v) && v == (npid == 0x00E7));
+            shared = 0; mappedId = -1; mappedLayer = -1;
+            CHECK(readMappingEx(0, &mapCnt2, mapIds, mapRows) && mapCnt2 == 33 && mapIds[32] == 34);
+            CHECK(copyAssignment(0, mapIds[32], mapIds[0], mapRows[32], mapRows[0]));
+            mockMapCount = MAX_MAP_BUTTONS + 1;
+            CHECK(!readMappingEx(0, &mapCnt2, mapIds, mapRows));
+            mockMapCount = 33;
+            CHECK(!readSetting(2, &v) && !writeSetting(2, 1));
+        }
+    }
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
     return 0;
 }

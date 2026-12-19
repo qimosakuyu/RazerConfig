@@ -102,9 +102,10 @@ RC5 对应 [设备表](devices.c) / [离线回归](check-pid-matrix.c)。这是�
 | 0062 | Atheris | 2.4 GHz | 1000 | 该型号规格或手册列 1K，未见本链路高档依据 | [雷蛇](https://dl.razerzone.com/master-guides/RazerSynapse/Atheris-00000097-en.pdf#page=6) |
 | 006B | Abyssus Essential | USB | 1000 | 该型号规格或手册列 1K，未见本链路高档依据 | [雷蛇](https://dl.razerzone.com/master-guides/RazerSynapse3/AbyssusEssential-00000107-zh-CN.pdf#page=6) |
 
-## RC5 新增路径及限制
+## RC5 新增路径及后续解锁范围
 
-以下五个 PID 只开放回报率写入，单独校验 TXID、命令、长度、参数、档位。不支持导入配置、DPI、按键、SPI 或帧同步写入。产品规格、其他项目的设备记录和本仓库的离线模拟是三类证据，不可互相代替。
+- **已解锁标准配置（DPI / 5 档位 / 休眠与电量 / 按键映射）**：`00EA`、`00EB`（Basilisk V4 HyperSpeed，最高 33K DPI、12 键映射）与 `00E7`、`00E8`（Naga V3 Pro，最高 50K DPI、`MAX_MAP_BUTTONS` 扩至 40 以容纳 33 键可换侧板槽位）已解除 `DEV_POLL_ONLY`，但**继续保持 `0B:86` SPI 与帧同步禁写**，且保留各自独立回报率路由与 250 Hz 限制。
+- **仍保持仅回报率（`DEV_POLL_ONLY`）**：`00F1`（Mouse Dock V2 Pro）以及 `00E2`/`00E3`（Basilisk V4 Pro）仍只开放回报率写入，单独校验 TXID、命令、长度、参数与档位，禁止配置导入、DPI、按键、SPI 或帧同步写入。产品规格、其他项目的设备记录和本仓库的离线模拟是三类证据，不可互相代替。
 
 - [Basilisk V4 HyperSpeed](https://www.razer.com/newsroom/product-news/basilisk-v4-line)：00EA 使用 00:8E/0E、长度 2、首字节 01、次字节 01/02/08。底栏显示 P1。00EB 按上表电缆实测选择 00:C0/40、长度 2、首字节 00，不将二者互相回退。不同于 V4 Pro。
 - Naga V3 Pro：00E7 和 00E8 均采用 00:85/05、长度 1，保守使用 125/500/1000。两份可逆硬件记录与 [OpenRazer 变更提案](https://github.com/openrazer/openrazer/pull/2945) 一致；不据其他项目的通用高档配置尝试 8K。记录直接验证了 1000→500→1000，125 档来自标准协议，未逐档认证。
