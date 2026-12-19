@@ -491,7 +491,8 @@ int readWirelessRateStored(int *rate)
 {
     const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
     if (!rate || !connectedPid() || !devHasCap(dev, DEV_WIRELESS) || devHasCap(dev, DEV_POLL_ONLY) ||
-        dev->pollingProto == POLL_BT_FIXED) return 0;
+        dev->pollingProto == POLL_BT_FIXED || dev->pollingProto == POLL_PROFILE ||
+        dev->pollingProto == POLL_STANDARD) return 0;
     return readPollingStoredV2(rate, NULL, NULL);
 }
 
@@ -570,14 +571,14 @@ static int readRatePath(const RazerDeviceInfo *dev, int *rate, int *len)
 {
     int st = -1, first = preferLegacyRate(dev->pid);
     *len = 0;
-    if (devHasCap(dev, DEV_POLL_ONLY)) {
-        int size=(dev->pid==0x00E2 || dev->pid==0x00E3) ? 1 : 2;
-        if (dev->pollingProto==POLL_PROFILE) return readProfileRate(rate);
-        if (dev->pollingProto==POLL_STANDARD)
-            return readPollingLegacy(rate,&st) && rateOptionAllowed(dev->pid,*rate);
-        if (!readPollingV2Fixed(0,size,rate,&st) || *rate>dev->maxPollingHz ||
-            !rateOptionAllowed(dev->pid,*rate)) return 0;
-        *len=size;
+    if (dev->pollingProto == POLL_PROFILE) return readProfileRate(rate);
+    if (dev->pollingProto == POLL_STANDARD)
+        return readPollingLegacy(rate, &st) && rateOptionAllowed(dev->pid, *rate);
+    if (devHasCap(dev, DEV_POLL_ONLY) || dev->pid == 0x00EB) {
+        int size = (dev->pid == 0x00E2 || dev->pid == 0x00E3) ? 1 : 2;
+        if (!readPollingV2Fixed(0, size, rate, &st) || *rate > dev->maxPollingHz ||
+            !rateOptionAllowed(dev->pid, *rate)) return 0;
+        *len = size;
         return 1;
     }
     if (first) {

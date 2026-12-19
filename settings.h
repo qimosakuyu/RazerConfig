@@ -6,7 +6,7 @@
 #define BATTERY_LOW_MIN 5
 #define BATTERY_LOW_MAX 100
 #define FPS_PRESET_COUNT 8
-#define MAX_MAP_BUTTONS 16
+#define MAX_MAP_BUTTONS 40
 
 /* All functions return 1 on confirmed success, 0 on failure.
    A readable combination outside the preset list is reported as value -1.

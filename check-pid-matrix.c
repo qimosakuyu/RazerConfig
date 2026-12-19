@@ -262,19 +262,40 @@ static void runProfile(const Profile *f) {
         CHECK(writeSetting(0,rate) && writes-w==(f->kind<=SINGLE?1:2));
         steps++;
     }
-    if (f->pid==0xea || f->pid==0xeb || f->pid==0xe7 || f->pid==0xe8 || f->pid==0xf1) {
+    if (f->pid==0xf1) {
         BYTE args[4]={1,16,0,0},out[80];
         int before=requests;
+        PollingState prev;
         CHECK(devHasCap(activeDev,DEV_POLL_ONLY) && !devHasCap(activeDev,DEV_SPI_ALLOW));
         CHECK(!command(4,6,args,4,out) && !command(0x0b,0x86,args,4,out));
         CHECK(!command(0,0x40,args,2,out) && !command(0,0x0e,args,2,out));
         args[0]=0; args[1]=1;
         CHECK(!command(0,0x40,args,2,out));
         CHECK(before==requests);
+        for (int n=6;n<=12;n++) {
+            if (n==9 || n==10) continue;
+            setup(f); fault=n; CHECK(!writeSetting(0,500) && !writes && !bad);
+        }
+        setup(f); CHECK(readPollingState(&prev) && prev.pairedPid==0xe8);
+        fault=9; CHECK(!writePollingChecked(500,&prev) && !writes);
+        setup(f); fault=10; CHECK(!writeSetting(0,500) && writes==1 && !bad);
+        setup(f); fault=14; CHECK(!writeSetting(0,500) && writes==1 && !bad);
+        setup(f); fault=13; CHECK(writeSetting(0,8000) && writes==1 && endpoint==8000 && !bad);
+        setup(f); fault=15; CHECK(!writeSetting(0,500) && writes==1 && endpoint==1000 && !bad);
+        setup(f); CHECK(!setDockRateForPeer(0xe3,16) && !writes && !bad);
+        CHECK(!setDockRateForPeer(0xe8,0x110) && !writes && !bad);
+        return;
+    }
+    if (f->pid==0xea || f->pid==0xeb || f->pid==0xe7 || f->pid==0xe8) {
+        BYTE args[4]={1,7,0x42,0x55},out[80];
+        int before=requests;
+        CHECK(!devHasCap(activeDev,DEV_POLL_ONLY) && !devHasCap(activeDev,DEV_SPI_ALLOW));
+        CHECK(!command(0x0b,0x86,args,4,out) && before==requests);
         if (f->pid==0xea) {
             for (int n=6;n<=8;n++) { setup(f); fault=n; CHECK(!writeSetting(0,500) && !writes && !bad); }
             setup(f); fault=9; CHECK(!writeSetting(0,500) && writes==1 && !bad);
             setup(f); fault=1; CHECK(writeSetting(0,500) && endpoint==500 && writes==1 && !bad);
+            setup(f);
         }
         if (f->pid==0xe7) {
             PollingState prev;
@@ -282,23 +303,8 @@ static void runProfile(const Profile *f) {
             fault=6; CHECK(!writePollingChecked(500,&prev) && !writes);
             CHECK(!writeSetting(0,500) && !writes && endpoint==1000 && !bad);
             setup(f); fault=7; CHECK(!writeSetting(0,500) && !writes && !bad);
+            setup(f);
         }
-        if (f->pid==0xf1) {
-            PollingState prev;
-            for (int n=6;n<=12;n++) {
-                if (n==9 || n==10) continue;
-                setup(f); fault=n; CHECK(!writeSetting(0,500) && !writes && !bad);
-            }
-            setup(f); CHECK(readPollingState(&prev) && prev.pairedPid==0xe8);
-            fault=9; CHECK(!writePollingChecked(500,&prev) && !writes);
-            setup(f); fault=10; CHECK(!writeSetting(0,500) && writes==1 && !bad);
-            setup(f); fault=14; CHECK(!writeSetting(0,500) && writes==1 && !bad);
-            setup(f); fault=13; CHECK(writeSetting(0,8000) && writes==1 && endpoint==8000 && !bad);
-            setup(f); fault=15; CHECK(!writeSetting(0,500) && writes==1 && endpoint==1000 && !bad);
-            setup(f); CHECK(!setDockRateForPeer(0xe3,16) && !writes && !bad);
-            CHECK(!setDockRateForPeer(0xe8,0x110) && !writes && !bad);
-        }
-        return;
     }
     if (f->pid==0xe2 || f->pid==0xe3) {
         BYTE args[4]={1,16,0,0},out[80];

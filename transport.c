@@ -273,15 +273,9 @@ static int matches(const BYTE *r, const BYTE *t) {
    Validate the transport packet independently of the UI / settings checks. */
 static int rateOnlyPacket(int pid, int cmd, int len, const BYTE *args) {
     int code = args[1];
-    if (pid == 0x00EA)
-        return cmd == 0x0e && len == 2 && args[0] == 1 &&
-               (code == 1 || code == 2 || code == 8);
-    if ((pid == 0x00E7 || pid == 0x00E8) && cmd == 5)
-        return len == 1 && (args[0] == 1 || args[0] == 2 || args[0] == 8);
     if (cmd != 0x40 || len != 2 || !code || code > 64 || (code & (code-1))) return 0;
     if (args[0] != 0 && !(pid == 0x00E3 && args[0] == 1)) return 0;
     switch (pid) {
-    case 0x00EB: return code >= 8;
     case 0x00E2: case 0x00E3: case 0x00F1: return 1;
     default: return 0;
     }
