@@ -2,9 +2,11 @@
 
 **Windows x64 · 公开正式版 v1.0.5** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.5) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
 
-### 回报率复测版 Polling RC5 · [下载 / Download v1.0.6-rc5](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.6-rc5)
+### 回报率复测与配置加固版 Polling RC6 · [下载 / Download v1.0.6-rc6](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.6-rc6)
 
-**上面的 v1.0.5 下载不包含以下改动。** RC5 是预发布版，尚未在反馈问题的实体鼠标上复测。无需刷机。请确认窗口标题含 Polling RC5。
+**上面的 v1.0.5 下载不包含以下改动。** RC6 是预发布版，在 RC5 全部 91 PID 回报率逻辑基础上新增配置备份/导入/草稿安全加固与未收录预设占位项，尚未在实体鼠标上复测。无需刷机。请确认窗口标题含 Polling RC6。
+
+- **RC6 增量安全加固（P1-01/02/03 & P2-01/02/03）**：覆盖已有有效 `.rzp`/`.v3p` 备份时若当前快照缺失字段或跨低配机型则拒覆保原件；导入新配置后仅保留真正休眠草稿（含帧同步锁帧率与底座 `pairedPid` 隔离），防旧草稿刷新复活；全跳过与零字段空配置不再清空当前未保存编辑；封堵 `-1` 非法值导入校验绕过；静止死区（`220`）与高 DPI 平滑（`221`）新增「未收录 / 保持原值」只读占位项；补齐多传感器重置、跨机型拒覆、蓝牙与全 17 键离线回归。
 
 - [逐 PID 核查与官方资料](POLLING_AUDIT.md)：91 个驱动配置，区分 USB、普通接收器、高回报率接收器及蓝牙。配件最高 8K 不表示配对鼠标、原装接收器或有线模式也支持。
 - RC5 新增 5 个实验性**仅回报率** PID：Basilisk V4 HyperSpeed 原装接收器 00EA、有线 00EB；Naga V3 Pro 有线 00E7、原装接收器 00E8；Mouse Dock V2 Pro 00F1。前四个最高 1K，仅 00EB 开放 250 Hz。00F1 仅在配对查询确认唯一在线的 00E3 或 00E8 时开放最高 8K。未实测，请勿在操作期间切换配对。
@@ -17,7 +19,7 @@
 - 从可写目录运行 RazerConfig.exe --zh --poll-log 可选择记录诊断。默认不记录；启用后在当前工作目录新建 poll-*.txt，含计时、PID、回报率命令与回复、测速汇总，不记录光标坐标或序列号，不上传。
 - 记录原档位，选定同一只鼠标和同一种连接，分别在 1000、500 Hz 下应用并刷新。每次重新进入第三页「主机回报间隔」，开始测速后持续画圈约 5 秒，保持窗口在前台。比较稳定读数和间隔（约 1 ms 与 2 ms）。完成后按需恢复原档位。该测量反映 Windows 移动事件，不是 USB 总线测量。
 
-**Pre-release:** RC5 adds experimental polling-only support for Basilisk V4 HyperSpeed and Naga V3 Pro over USB / stock receivers (up to 1K), and Mouse Dock V2 Pro (up to 8K for a single confirmed 00E3 or 00E8 peer only). Do not switch pairings during use. These updates are not in v1.0.5. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
+**Pre-release:** RC6 builds on RC5 with profile backup overwrite protection, post-import draft reconciliation (respecting Frame Sync FPS lock and dock pairing isolation), empty/all-skipped import guards, `-1` preset validation hardening, and read-only unlisted placeholders for Rest deadzone / High-DPI smooth. RC5/RC6 add experimental polling-only support for Basilisk V4 HyperSpeed and Naga V3 Pro over USB / stock receivers (up to 1K), and Mouse Dock V2 Pro (up to 8K for a single confirmed 00E3 or 00E8 peer only). Do not switch pairings during use. These updates are not in v1.0.5. Offline tests use simulated HID devices, not the affected physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
 
 普通设置不需要刷机。帧同步不是所有鼠标的通用功能，仅在检测到兼容固件和设备时开放。此版本已做 Windows 离线回归，未用实体鼠标验证。8K 需单独开启。切换至帧同步会取消未应用的手动帧率选择，并显示已读取的预设值。
 
