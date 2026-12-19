@@ -318,7 +318,11 @@ static DWORD WINAPI perform(void *arg) {
         job.after = job.before;
         job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
         job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
-        job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+        if (job.after.mapOK[0] && job.after.mapOK[1] && cnt0 != cnt1) {
+            job.after.mapOK[0] = 0; job.after.mapOK[1] = 0; job.after.mapCount = 0;
+        } else {
+            job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+        }
     } else if (job.action == FS_APPLY || job.action == FS_RESET || job.action == FS_REFRESH) {
         FrameSyncInfo *fs = &job.after.fs;
         job.after = job.before;
@@ -423,7 +427,11 @@ static DWORD WINAPI perform(void *arg) {
             int cnt0 = 0, cnt1 = 0;
             job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
             job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
-            job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+            if (job.after.mapOK[0] && job.after.mapOK[1] && cnt0 != cnt1) {
+                job.after.mapOK[0] = 0; job.after.mapOK[1] = 0; job.after.mapCount = 0;
+            } else {
+                job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
+            }
         }
     }
     InterlockedExchange(&doneGen, job.gen);

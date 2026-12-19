@@ -716,7 +716,7 @@ static void handleControl(int id, int event) {
         EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
         choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, target, 0); choose(513, donor);
         rendering = 0; syncCurveControlsForMode(); inputsChanged();
-        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC6");
+        SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig v1.0.6");
         status(offline ? tr(L"Offline preview", L"离线预览") : connectionStatus(job.wirelessNoReply));
         return;
     }
@@ -1452,7 +1452,7 @@ static int traceRequested(const char *cmd) {
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int show) {
     WNDCLASSW wc = {0}; MSG msg; RECT rect; HWND w;
     int selftest = strstr(commandLine, "--selftest") != NULL;
-    HMODULE cc = LoadLibraryW(L"comctl32.dll"); void (WINAPI *init)(void);
+    HMODULE cc = LoadLibraryExW(L"comctl32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32); void (WINAPI *init)(void);
     BOOL (WINAPI *aware)(void) = (void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware");
     (void)prev;
     if (aware) aware();
@@ -1478,7 +1478,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
         AdjustWindowRect(&rect, style, FALSE);
         w = CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName,
-            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig | Polling RC6",
+            offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig v1.0.6",
             style, CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top,
             NULL, NULL, instance, NULL);
     }

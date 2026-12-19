@@ -550,7 +550,10 @@ static int preferLegacyRate(int pid)
 }
 
 /* Some V2 firmwares require a second SET even though GET has no
-   independent slot 1. Only Viper 8KHz uses FF without a saved GET. */
+   independent slot 1. Only Viper 8KHz uses FF without a saved GET.
+   0x009E (Viper Mini SE USB, 1K POLL_AUTO) intentionally uses paired 1F
+   SETs when V2 responds per OpenRazer; legacy fallback (old.len == 0)
+   returns before pairedRateSet is consulted. */
 static int pairedRateSet(int pid)
 {
     switch (pid) {
