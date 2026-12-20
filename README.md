@@ -2,9 +2,9 @@
 
 **Windows x64 · 公开正式版 v1.0.7** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
 
-### v1.0.6 正式版更新（整合 Polling RC2–RC6 全部回报率与配置安全加固）
+### v1.0.7 正式版更新（Tier-3 传感器原生白名单、00B3/00A4 权限收口与安全加固）
 
-**本版本整合了此前 RC2–RC6 全部改动（旧版 v1.0.5 不包含以下内容）。** 普通设置原厂固件开箱即用，无需刷机；部分机型与实验性仅回报率路由尚未完成全量实体鼠标复测。请确认窗口标题含 **RazerConfig v1.0.6**。
+**本版本在整合此前全部回报率与配置安全加固的基础上，新增 Tier-3 传感器白名单并收紧共享 8K 接收器默认 SPI 权限。** 普通设置原厂固件开箱即用，无需刷机；部分机型与实验性仅回报率路由尚未完成全量实体鼠标复测。请确认窗口标题含 **RazerConfig v1.0.7**。
 
 - **配置备份、导入、草稿与系统加载安全加固（P1-01/02/03 & P2-01/02/03 & P2-A/B）**：覆盖已有有效 `.rzp`/`.v3p` 备份时若当前快照缺失字段或跨低配机型则拒覆保原件；导入新配置后仅保留真正休眠草稿（含帧同步锁帧率与底座 `pairedPid` 隔离），防旧草稿刷新复活；全跳过与零字段空配置不再清空当前未保存编辑；封堵 `-1` 非法值导入校验绕过；静止死区（`220`）与高 DPI 平滑（`221`）新增「未收录 / 保持原值」只读占位项；`setupapi.dll` 与 `comctl32.dll` 统一锁定仅从 System32 加载，并补齐按键映射两层数量一致性校验与全 17 键离线回归。
 
@@ -19,7 +19,7 @@
 - 从可写目录运行 RazerConfig.exe --zh --poll-log 可选择记录诊断。默认不记录；启用后在当前工作目录新建 poll-*.txt，含计时、PID、回报率命令与回复、测速汇总，不记录光标坐标或序列号，不上传。
 - 记录原档位，选定同一只鼠标和同一种连接，分别在 1000、500 Hz 下应用并刷新。每次重新进入第三页「主机回报间隔」，开始测速后持续画圈约 5 秒，保持窗口在前台。比较稳定读数和间隔（约 1 ms 与 2 ms）。完成后按需恢复原档位。该测量反映 Windows 移动事件，不是 USB 总线测量。
 
-**Release v1.0.6:** Consolidates Polling RC2–RC6 with profile backup overwrite protection, post-import draft reconciliation (respecting Frame Sync FPS lock and dock pairing isolation), empty/all-skipped import guards, `-1` preset validation hardening, read-only unlisted placeholders for Rest deadzone / High-DPI smooth, System32-restricted DLL loading (`setupapi.dll` / `comctl32.dll`), and symmetric dual-layer mapping count validation. Unlocks DPI, 5-stage DPI, sleep/battery/charging, and button mapping (`MAX_MAP_BUTTONS` expanded to 40 for 33-slot side plates) for Basilisk V4 HyperSpeed (`00EA`/`00EB`) and Naga V3 Pro (`00E7`/`00E8`) while keeping `0B:86` SPI blocked; keeps experimental polling-only gating for Basilisk V4 Pro (`00E2`/`00E3`) and Mouse Dock V2 Pro (`00F1`, up to 8K for a single confirmed `00E3` or `00E8` peer only). Do not switch pairings during use. Offline tests use simulated HID devices, not every physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
+**Release v1.0.7:** Adds Tier-3 sensor SPI whitelists (`DEV_SPI_PAW3399` for 6 PIDs, `DEV_SPI_FOCUSX26K` for 2 PIDs) and tightens shared 8K proxy dongles (`0x00B3`/`0x00A4`) to block `0B:86` SPI by default until paired mouse PID probing is verified, while retaining all prior Polling RC2–RC6 hardening, profile backup overwrite protection, post-import draft reconciliation (respecting Frame Sync FPS lock and dock pairing isolation), empty/all-skipped import guards, `-1` preset validation hardening, read-only unlisted placeholders for Rest deadzone / High-DPI smooth, System32-restricted DLL loading (`setupapi.dll` / `comctl32.dll`), and symmetric dual-layer mapping count validation. Unlocks DPI, 5-stage DPI, sleep/battery/charging, and button mapping (`MAX_MAP_BUTTONS` expanded to 40 for 33-slot side plates) for Basilisk V4 HyperSpeed (`00EA`/`00EB`) and Naga V3 Pro (`00E7`/`00E8`) while keeping `0B:86` SPI blocked; keeps experimental polling-only gating for Basilisk V4 Pro (`00E2`/`00E3`) and Mouse Dock V2 Pro (`00F1`, up to 8K for a single confirmed `00E3` or `00E8` peer only). Do not switch pairings during use. Offline tests use simulated HID devices, not every physical mouse. The footer separates a draft from device readback. For comparison, start a new host timing measurement at each rate. Optional --poll-log writes a local diagnostic file in the working directory. Restore the original setting manually after testing.
 
 普通设置不需要刷机。帧同步不是所有鼠标的通用功能，仅在检测到兼容固件和设备时开放。此版本已做 Windows 离线回归，未用实体鼠标验证。8K 需单独开启。切换至帧同步会取消未应用的手动帧率选择，并显示已读取的预设值。
 
@@ -49,7 +49,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
   - 回报率：根据设备型号选择传统协议或 V2。V2 专用设备不回退到旧式写入，已确认超时或 I/O 故障不会触发另一协议的盲写。未知机型和蓝牙固定档位不开放修改。
   - DPI：优先锁定 `04:86` 多档表（80B / 38B 自动探测并在写后沿用锁定长度回读，容忍非 V3P 鼠标归零或新档固件填充保留字），不支持时自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
   - LOD 与动态灵敏度：自动探测 `0B:85` 非对称 LOD 能力（不支持非对称的机型仅显示低/中/高三档），区分原厂未校准 `mode=0` 与对称低档，并在失败时上报回滚告警；`0B:92` / `0B:93` 读取受 `valid[11]` 门控。
-- **设备能力分级 / Capability Gating**：已纳入 Mouse Dock Pro (`0x00A4`) 与 HyperPolling 8K 接收器 (`0x00B3`) 的代理上限提示（35K DPI 受配对鼠标限制；`0x00B3`/`0x00A4` 的 `DEV_SPI_ALLOW` 因共享接收器暂缺实机配对 PID 探测而保留并受 `probeSensorHook()` 门控）；AA/AAA 干电池机型跳过 `07:84` 充电查询（`0x00E0` 暂待公开 OpenRazer/FreeRazer 数据库进一步确认）；蓝牙 `0x0095` 固定 125 Hz 只读；仅 6 款确认带可配置指示灯的接收器/底座（`0x00B3`/`0x00A4`/`0x00E6`/`0x00C1`/`0x00BF`/`0x009F`）开放接收器 LED 控制；Gen-3 机型（如 Viper V4 Pro `0x00E5`/`0x00E6` Frame Sync、Focus X 26K 等）屏蔽原厂未证实的旧版 SPI 寄存器。
+- **设备能力分级 / Capability Gating**：已纳入 Mouse Dock Pro (`0x00A4`) 与 HyperPolling 8K 接收器 (`0x00B3`) 的代理上限提示（35K DPI 受配对鼠标限制；`0x00B3`/`0x00A4` 因共享接收器暂缺实机配对 PID 探测，默认移除 `DEV_SPI_ALLOW` 并在传输层零发包拦截 `0B:86` 以防误写非 PAW3950 机型，同时完整保留 8K 回报率、DPI、按键映射与接收器 LED 控制）；AA/AAA 干电池机型跳过 `07:84` 充电查询（`0x00E0` 暂待公开 OpenRazer/FreeRazer 数据库进一步确认）；蓝牙 `0x0095` 固定 125 Hz 只读；仅 6 款确认带可配置指示灯的接收器/底座（`0x00B3`/`0x00A4`/`0x00E6`/`0x00C1`/`0x00BF`/`0x009F`）开放接收器 LED 控制；Gen-3 机型（如 Viper V4 Pro `0x00E5`/`0x00E6`）默认屏蔽 PAW3950 SPI 寄存器；PAW3399（6 PID，`DEV_SPI_PAW3399`）与 Focus X 26K（2 PID，`DEV_SPI_FOCUSX26K`）仅按反汇编实测白名单放行对应寄存器。
 - **硬件帧同步页（Tab 5 / Frame Sync）**：支持 `0B:86` `op=0x10`（下发模式/提前量/P 跨度）、`op=0x11`（25 字节实时遥测：锁定状态、连续锁定计数、`cur_p`/`want_p`/`p_nom`、`last_err_us`、峰峰值抖动、调节次数、故障总数、无线时隙、采样边沿与读取时刻、回报率与 `D=1/D=2` 分频模式）、`op=0x12`（清零统计计数；清除故障锁存由 `op=0x10` bit 2 执行）。不支持该协议的原厂固件、旧版 livehook 或未知 PID 自动灰显保护，不开放帧同步写入。
 - **配置文件 / Profiles (`.rzp` / `.v3p`)**：导出为 `RazerProfile 2`（`.rzp`），兼容导入 `ViperProfile 1` 与 `ViperProfile 2`（`.v3p`），跨设备导入时自动限幅至当前设备 `maxDpi`。
 

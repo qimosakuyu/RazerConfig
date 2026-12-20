@@ -823,7 +823,7 @@ int main(void) {
             for (b = a + 1; b < cnt; b++) CHECK(tbl[a].pid != tbl[b].pid);
         }
         CHECK(bt && bt->pollingProto == POLL_BT_FIXED && !devCanQueryCharge(bt));
-        CHECK(hp && dk && devHasCap(hp, DEV_RX_POLLING_PROXY) && devHasCap(dk, DEV_RX_POLLING_PROXY));
+        CHECK(hp && dk && devHasCap(hp, DEV_RX_POLLING_PROXY) && devHasCap(dk, DEV_RX_POLLING_PROXY) && !devHasCap(hp, DEV_SPI_ALLOW) && !devHasCap(dk, DEV_SPI_ALLOW));
     }
     /* copyWide / appendWide boundary contract checks */
     {
@@ -893,6 +893,10 @@ int main(void) {
     }
     pid = 0x00E5;
     CHECK(!writeFrameSyncConfig(1, 18, 6, 0) && !resetFrameSyncTelemetry());
+    pid = 0x00B3;
+    CHECK(!readSetting(2, &v) && !writeSetting(2, 1) && !writeFrameSyncConfig(1, 18, 6, 0) && !resetFrameSyncTelemetry());
+    pid = 0x00A4;
+    CHECK(!readSetting(2, &v) && !writeSetting(2, 1) && !writeFrameSyncConfig(1, 18, 6, 0) && !resetFrameSyncTelemetry());
     pid = 0x00FF;
     CHECK(!writeFrameSyncConfig(1, 18, 10, 1) && !resetFrameSyncTelemetry());
     /* Unlocked RC5 profiles: 00EA/00EB (Basilisk V4 HS) & 00E7/00E8 (Naga V3 Pro, 33-button mapping); 00F1 stays poll-only */

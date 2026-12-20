@@ -183,14 +183,14 @@ int main(void) {
               dav3p->pollingProto == POLL_AUTO && dav3p->maxPollingHz == 1000);
         CHECK(dav3pu && !devHasCap(dav3pu, DEV_WIRELESS | DEV_RECEIVER) && devHasCap(dav3pu, DEV_BATTERY | DEV_SPI_ALLOW) &&
               dav3pu->maxPollingHz == 1000);
-        CHECK(hp && devHasCap(hp, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING | DEV_RX_POLLING_PROXY | DEV_RX_LED | DEV_SPI_ALLOW) &&
+        CHECK(hp && devHasCap(hp, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING | DEV_RX_POLLING_PROXY | DEV_RX_LED) && !devHasCap(hp, DEV_SPI_ALLOW) &&
               hp->pollingProto == POLL_V2_ONLY && hp->maxPollingHz == 8000 && hp->maxDpi == 35000);
         {
             const RazerDeviceInfo *dock = lookupRazerDevice(0x00A4);
             const RazerDeviceInfo *v3pse = lookupRazerDevice(0x00DF);
             const RazerDeviceInfo *bt = lookupRazerDevice(0x0095);
             const RazerDeviceInfo *v4p = lookupRazerDevice(0x00E5);
-            CHECK(dock && devHasCap(dock, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING | DEV_RX_POLLING_PROXY | DEV_RX_LED | DEV_SPI_ALLOW) &&
+            CHECK(dock && devHasCap(dock, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_HYPERPOLLING | DEV_RX_POLLING_PROXY | DEV_RX_LED) && !devHasCap(dock, DEV_SPI_ALLOW) &&
                   dock->pollingProto == POLL_V2_ONLY && dock->maxPollingHz == 8000 && dock->maxDpi == 35000);
             CHECK(v3pse && devHasCap(v3pse, DEV_WIRELESS | DEV_RECEIVER | DEV_BATTERY | DEV_SPI_ALLOW) &&
                   !devHasCap(v3pse, DEV_HYPERPOLLING | DEV_RX_LED | DEV_DRY_CELL) &&
@@ -363,13 +363,13 @@ int main(void) {
             CHECK(commandStatus(11, 0x86, fsRst, 4, out, &st) && st == 2 && out[0] == 0xaa);
             packets = 0; reply = 2;
             CHECK(!commandStatus(11, 0x86, fsGet, 25, out, &st) && st == 5);
-            /* P1-09: Unknown PID (0x00FF) & Gen-3 PIDs without DEV_SPI_ALLOW (0x00E5, 0x00E6) emit 0 packets for ALL 0B:86 ops */
+            /* P1-09: Unknown PID (0x00FF), Gen-3 PIDs (0x00E5/0x00E6) & unverified shared 8K proxies (0x00B3/0x00A4) emit 0 packets for ALL 0B:86 ops */
             {
-                unsigned short blockedPids[3] = {0x00FF, 0x00E5, 0x00E6};
+                unsigned short blockedPids[5] = {0x00FF, 0x00E5, 0x00E6, 0x00B3, 0x00A4};
                 BYTE spiW2[4] = {1, 13, 0x48, 0xfc};
                 BYTE spiR2[4] = {2, 13, 0x48, 0};
                 int bi;
-                for (bi = 0; bi < 3; bi++) {
+                for (bi = 0; bi < 5; bi++) {
                     activePid = blockedPids[bi]; activeDev = lookupRazerDevice(activePid);
                     packets = 0; reply = 0;
                     CHECK(!commandStatus(11, 0x86, spiW2, 4, out, &st) && packets == 0 && st == 5);

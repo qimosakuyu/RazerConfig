@@ -11,7 +11,7 @@
 #define C_U_BAT    (DEV_BATTERY)
 #define C_U_BSPI   (DEV_BATTERY | DEV_SPI_ALLOW)
 #define C_U_HP_SPI (DEV_BATTERY | DEV_HYPERPOLLING | DEV_SPI_ALLOW)
-#define C_RX_8K    (C_W_HP_LED | DEV_RX_POLLING_PROXY | DEV_SPI_ALLOW)
+#define C_RX_8K    (C_W_HP_LED | DEV_RX_POLLING_PROXY)
 
 /* Connection-specific limits and evidence gaps: see POLLING_AUDIT.md.
    Columns: pid, name, defaultTx, pollingProto, maxDpi, maxPollingHz, caps.
@@ -19,7 +19,7 @@
    cap at 1000 Hz; 8000 Hz wireless requires the HyperPolling dongle (0x00B3), Mouse Dock Pro (0x00A4), or native 8K dongle.
    10 confirmed AA/AAA dry-cell PIDs carry DEV_DRY_CELL (skip 07:84 charging query).
    6 confirmed LED receivers/docks (0x00B3/0x00A4/0x00E6/0x00C1/0x00BF/0x009F) carry DEV_RX_LED.
-   Focus Pro 50K Gen-3 (0x00E5/0x00E6, Frame Sync), Focus X 26K, Focus+ 20K, 5G 16K & entry sensors omit DEV_SPI_ALLOW. */
+   Focus Pro 50K Gen-3 (0x00E5/0x00E6), shared 8K proxies (0x00B3/0x00A4 without confirmed peer PID), Focus X 26K, Focus+ 20K, 5G 16K & entry sensors omit DEV_SPI_ALLOW. */
 static const RazerDeviceInfo knownDevices[] = {
     /* Viper series */
     { 0x00E5, L"Viper V4 Pro USB",              0x1F, POLL_V2_ONLY,  50000, 8000, DEV_BATTERY | DEV_HYPERPOLLING },
