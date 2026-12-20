@@ -381,13 +381,13 @@ int main(void) {
             }
             /* PAW3399 / Focus X 26K DEV_SPI_SYNC_ONLY: allow 0D:48 only, block PAW3950 regs & Frame Sync */
             {
-                unsigned short syncPids[6] = {0x007C, 0x007D, 0x0084, 0x0091, 0x00C4, 0x00C5};
+                unsigned short syncPids[8] = {0x007A, 0x007B, 0x007C, 0x007D, 0x0084, 0x0091, 0x00C4, 0x00C5};
                 BYTE syncW[4] = {1, 13, 0x48, 0xdc};
                 BYTE syncR[4] = {2, 13, 0x48, 0};
                 BYTE badRegW[4] = {1, 7, 0x42, 0x11};
                 BYTE badRegR[4] = {2, 0, 0x40, 0};
                 int si;
-                for (si = 0; si < 6; si++) {
+                for (si = 0; si < 8; si++) {
                     activePid = syncPids[si]; activeDev = lookupRazerDevice(activePid);
                     packets = 0; reply = 0;
                     CHECK(!commandStatus(11, 0x86, badRegW, 4, out, &st) && packets == 0 && st == 5);

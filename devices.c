@@ -35,8 +35,8 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x009F, L"Viper Mini SE Wireless",        0x1F, POLL_V2_ONLY,  30000, 8000, C_W_HP_LED | DEV_SPI_ALLOW },
     { 0x0091, L"Viper 8KHz",                    0x1F, POLL_V2_ONLY,  20000, 8000, DEV_HYPERPOLLING | DEV_SPI_SYNC_ONLY },
     { 0x008A, L"Viper Mini",                    0x1F, POLL_AUTO,      8500, 1000, 0 },
-    { 0x007A, L"Viper Ultimate USB",            0x1F, POLL_AUTO,     20000, 1000, C_U_BAT },
-    { 0x007B, L"Viper Ultimate Wireless",       0x1F, POLL_AUTO,     20000, 1000, C_W },
+    { 0x007A, L"Viper Ultimate USB",            0x1F, POLL_AUTO,     20000, 1000, C_U_BAT | DEV_SPI_SYNC_ONLY },
+    { 0x007B, L"Viper Ultimate Wireless",       0x1F, POLL_AUTO,     20000, 1000, C_W | DEV_SPI_SYNC_ONLY },
     { 0x0078, L"Viper",                         0x1F, POLL_AUTO,     16000, 1000, 0 },
 
     /* DeathAdder series */
