@@ -184,3 +184,9 @@ This project is licensed under the [MIT License](LICENSE). TO THE MAXIMUM EXTENT
 本项目尊重所有第三方的合法知识产权与商标权益。如任何权利人认为本仓库名称、文档或代码涉及侵权，请通过 GitHub Issue 或维护者公开联系方式提供具体说明与权属依据，维护者将本着善意与中立原则及时审查并采取修改或移除措施。
 
 This project respects third-party intellectual property and trademark rights. If any rights holder believes any name, code, or documentation in this repository infringes their rights, please contact the maintainer via GitHub Issues or public profile contact details with specific identification and supporting basis for prompt, good-faith review and remediation or removal.
+
+<!-- BILINGUAL_GUIDE_LINK -->
+## 中英使用说明与功能详解 / Bilingual Usage & Feature Guide
+
+- 完整功能开/关对比、专业术语说明、大白话解读及中英使用步骤，请查看：[USAGE_AND_FEATURES_ZH_EN.md](./USAGE_AND_FEATURES_ZH_EN.md)
+- Full Chinese/English feature breakdown (ON vs OFF, technical + plain language) and step-by-step usage guide: [USAGE_AND_FEATURES_ZH_EN.md](./USAGE_AND_FEATURES_ZH_EN.md)
