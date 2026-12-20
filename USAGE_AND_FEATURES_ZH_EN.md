@@ -43,12 +43,12 @@
 - **English Guide**: **ON:** Phase-locks sensor SPI sampling to USB/RF polling intervals, eliminating beat-frequency jitter for ultra-smooth tracking. **OFF:** Runs unsynchronized for ~0.5 poll period lower theoretical latency (0.5ms @ 1kHz, 0.06ms @ 8kHz) with slightly less uniform intervals.
 
 ### 2.5 硬件帧同步与传感器高帧率预设 / Hardware Frame Sync & Sensor FPS Presets
-
-- **开了有什么用（ON）**: 在刷入兼容 `0B:86` 固件的 PAW3950 机型（如 Viper V3 Pro `v1.17.00-r3c`）上开启硬件帧同步（`op=0x10/0x11/0x12`）或高帧率预设：固定传感器内部采集帧率（最高 20,000 FPS）并与无线回报时隙对齐，消除动态降帧带来的微调滞后感。
-- **关了有什么用（OFF）**: 关闭帧同步或切回原厂帧率档：恢复传感器原厂自适应变频策略，静止或慢速移动时自动降帧省电，无线续航回到官方水平。
-- **专业术语说明**: 通过 `0B:86` 写入 PAW3950 帧率寄存器组（`07:0x42` / `06:0x53` / `06:0x62`）或驱动 nRF52840 GPIOTE/PPI/TIMER4 硬件帧同步控制块，解除原厂低速降帧策略，减少采样相位漂移与抖动（Viper V4 Pro 专用调参请使用独立驱动 `ViperV4ProConfig`）。
-- **大白话说明**: 原厂鼠标为了省电，你手慢下来时传感器会偷偷降帧，突然甩枪那一瞬间偶尔会有轻微滞后感。开了高帧率或硬件帧同步就是让传感器一直满血待命，急停微调更脆；关了就更省电。
-- **English Guide**: **Hardware Frame Sync / High-FPS ON:** Uses `0B:86` PAW3950 FPS registers (`07:0x42` / `06:0x53` / `06:0x62`) or nRF52840 GPIOTE/PPI/TIMER4 Frame Sync (`op=0x10/0x11/0x12`, e.g., Viper V3 Pro `v1.17.00-r3c`) to keep capture rate pinned up to 20,000 FPS and phase-aligned. **OFF / Stock:** Restores adaptive factory scaling for wireless battery life. (Use standalone `ViperV4ProConfig` for Viper V4 Pro.)
+- **开了有什么用（ON）**:
+  - **PAW3950（`DEV_SPI_ALLOW`）**：提供 8 个传感器扫描帧率预设（`07:42 / 06:53 / 06:62`），包括 **20,000 FPS**（`0x11,1,1`）、**13,000 FPS 候选**（`0x1A,1,1`）、**动态**（`0x28,3,2`）、**出厂高帧**（`0x14,1,1`）以及 4 个原厂运行时模式表档位；其中**仅毒蝰 V3 Pro 实验固件**额外支持硬件帧同步（Frame Sync）闭环锁定。
+  - **PAW3399（`DEV_SPI_PAW3399`）**：提供 2 档原生扫描帧率切换（`07:42`：**高速有线档 0x2F** vs **标准无线档 0x32**）。
+  - **Focus X 26K（`DEV_SPI_FOCUSX26K`）**：提供 2 档原生扫描帧率切换（`07:42 + 06:62`：**高帧竞技档 0x29/0x20** vs **标准省电档 0x53/0x10**）。
+- **关了有什么用（OFF）**: 切回动态/标准档或关闭帧同步后，传感器恢复原厂节能变频策略，无线续航明显更长。
+- **大白话解释**: 打 FPS 追求微调和起手最跟手，直接切高帧档；无线日常办公想省电，切回动态或标准档。
 
 ### 2.6 直线修正 / Angle Snapping
 
@@ -66,13 +66,20 @@
 - **大白话说明**: 打狙架点不动时，原厂鼠标过一会儿会让传感器打个盹，突然出人拉枪那一下会慢半拍。开了禁用休眠就是让传感器一直瞪大眼睛不睡觉，架枪秒拉最跟手；代价是无线掉电会明显变快。
 - **English Guide**: **ON:** Forces the sensor to stay in active Run mode (sensor reg 0:0x40 bit7), eliminating wake-up lag after holding an angle stationary. **OFF (Stock):** Allows automatic Rest1/2/3 sleep states for much longer wireless battery life.
 
-### 2.8 波纹控制 / Ripple Control
+### 2.8 高 DPI 平滑（波纹控制） / High-DPI Smoothing & Ripple Control（`0D:4F`，PAW3950 专属 4 档）
+- **全部可选档位**: 不是简单的开/关，而是 4 档分级调节（`0D:4F` mask `0x83`）：**全关 Raw（`0x00`）**、**轻度原厂（`0x80`）**、**中度（`0x81`）**、**重度（`0x82`）**。
+- **大白话解释**: 平时用 400/800/1600/3200 DPI 打游戏直接选 **全关 Raw**，零滤波延迟最干脆；只有在超高 DPI（如 6400+）觉得光标有细微锯齿抖动时，再按需切到中度或重度平滑。
 
-- **开了有什么用（ON）**: 开启波纹控制：对超高 DPI（如 6400+）下的高频光学噪点做平滑滤波，减少光标微小锯齿抖动。
-- **关了有什么用（OFF）**: 关闭波纹控制（低中 DPI 推荐）：零滤波延迟，传感器原始位移直接输出，微调最干脆。
-- **专业术语说明**: 启用传感器内部高 CPI 平滑滤波器以抑制超高分辨率下的抖动纹波，但会引入少量多帧均值平滑滞后。
-- **大白话说明**: 只有你用超高 DPI 光标自己发颤时才需要开；平时用 400/800/1600/3200 DPI 的玩家务必关掉，关了才是最纯粹无延迟的原始手感。
-- **English Guide**: **ON:** Smooths high-frequency jitter at very high DPIs (6400+), adding slight smoothing latency. **OFF (Recommended for 400–3200 DPI):** Zero smoothing, raw immediate sensor output.
+### 2.8.1 动态降频抑制 / CPI Downshift Disable（`05:44` bit6，PAW3950 专属）
+- **默认（`0x00`）vs 关闭降频（`0x40`）**: 禁止 PAW3950 在低速微动时自动下调内部跟踪倍率，消除极慢速微调准星时的“发肉感”，让慢拉与快甩手感一致。
+
+### 2.8.2 落地响应 / Landing Response（`0C:4D + 18:54`，PAW3950 专属 4 档）
+- **全部可选档位**: **6.25 ms 极短（`0x02/0x02`）**、**12.5 ms 适中（`0x04/0x04`）**、**450 ms 原厂（`0x90/0x90`）**、**固件高 CPI（`0x10/0x10`）**。
+- **大白话解释**: 决定鼠标抬起再落回鼠标垫后等多久恢复追踪。低敏 FPS 经常大范围抬鼠回中的玩家，切到 **6.25 ms** 或 **12.5 ms** 后落地秒跟手，不再吞掉刚落地的前几毫米位移。
+
+### 2.8.3 静止微动死区 / Static Deadzone（`06:6B`，PAW3950 专属 3 档）
+- **全部可选档位**: **全关 Raw（`0x00`）**、**轻度原厂（`0x20`）**、**强防震（`0x3F`）**。
+- **大白话解释**: 控制手搭在鼠标上静止时过滤掉多少微抖。追求极致跟手选 **全关 Raw**；桌面容易震动导致准星微漂时选 **强防震**。
 
 ### 2.9 传感器角度校准 / Sensor Rotation (Angle Tuning)
 
