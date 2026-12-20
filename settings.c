@@ -294,10 +294,13 @@ static int readFields(const Preset *p, int raw[3])
     return 1;
 }
 
+static int deviceAllowsSpi(void);
+static int deviceAllowsSpiSync(void);
+
 static int presetIndex(const Preset *p, const int *raw)
 {
     int i, k;
-    if (p->fields == syncField && (raw[0] & 0xfe) != 0xfc) return -1;
+    if (p->fields == syncField && (raw[0] & 0xfe) != 0xfc && !(!deviceAllowsSpi() && deviceAllowsSpiSync() && (raw[0] & 0xfe) == 0xdc)) return -1;
     for (k = 0; k < p->m; ++k) {
         for (i = 0; i < p->n; ++i)
             if ((raw[i] & p->fields[i].mask) != p->values[k][i]) break;
@@ -352,7 +355,7 @@ static int applyPreset(const Preset *p, int v)
         }
         orig[i] = observed;
         /* The separate 0xCC special-state path has no confirmed on encoding. */
-        if (f == syncField && (observed & 0xfe) != 0xfc) return 0;
+        if (f == syncField && (observed & 0xfe) != 0xfc && !(!deviceAllowsSpi() && deviceAllowsSpiSync() && (observed & 0xfe) == 0xdc)) return 0;
         desired = (observed & ~f->mask) | p->values[v][i];
         if (desired == observed) continue;
         written[i] = desired;
