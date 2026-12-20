@@ -6,7 +6,7 @@
 - **适用型号 / Supported Models**: 覆盖雷蛇主流 PAW3950（Focus Pro 30K/35K/45K）、Focus X 26K（2 款 DEV_SPI_FOCUSX26K 设备）及 PAW3399（Focus+ 20K，6 款 DEV_SPI_PAW3399 设备）全系有线/无线鼠标（毒蝰 V4 Pro 请使用独立仓库 ViperV4ProConfig） / Supports mainstream Razer PAW3950 (Focus Pro 30K/35K/45K), Focus X 26K (2 DEV_SPI_FOCUSX26K PIDs), and PAW3399 (Focus+ 20K, 6 DEV_SPI_PAW3399 PIDs) wired/wireless mice (for Viper V4 Pro, use standalone ViperV4ProConfig)
 - **光学传感器 / Optical Sensor**: PAW3950 / Focus X 26K / PAW3399 (Focus+ 20K)
 - **配套仓库 / Companion Repo**: https://github.com/qimosakuyu/ViperFirmwareTools （及各型号独立固件仓库）
-- **开源协议 / License**: MIT 开源协议（详见 LICENSE） (MIT License (see LICENSE))
+- **开源协议 / License**: 自定义非商用与实质二次开发协议（可自用/改 UI/优化底层，严禁商用与原样搬运换皮，详见 LICENSE） / Non-Commercial & Substantive Derivative License (see LICENSE)
 
 ## 2. 功能详解（开/关对比 + 专业术语 + 大白话 + English）
 

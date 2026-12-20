@@ -170,13 +170,13 @@ Communicating with peripherals over low-level USB/HID protocols carries inherent
 
 Features such as dynamic sensitivity curves, sensor angle rotation, button remapping, live sensor register controls, and Frame Sync tuning may be restricted by game Terms of Service, anti-cheat software, or tournament rules. Users are solely responsible for verifying compliance prior to competitive play and assume all risks of account sanctions or disqualification.
 
-### 5. 无担保与责任限制（MIT 许可） / No Warranty & Limitation of Liability (MIT License)
-本项目依据仓库根目录下的 [MIT License](LICENSE) 开源发布。在适用法律允许的最大范围内：
+### 5. 无担保与责任限制（非商用与实质二次开发许可） / No Warranty & Limitation of Liability (Non-Commercial License)
+本项目依据仓库根目录下的 [非商用与实质二次开发许可协议](LICENSE) 发布（可自用、可改 UI 与底层逻辑，严禁商用及原样搬运换皮）。在适用法律允许的最大范围内：
 - **按“现状”提供**：本软件及文档按“现状”（AS IS）提供，不附带任何明示或默示担保（含适销性、特定用途适用性、兼容性、准确性或不侵权担保）。
 - **无赔偿责任**：在任何情况下，作者或贡献者均不对因使用或无法使用本软件所导致的任何直接、间接、附带、特殊、惩罚性或后果性损害承担责任（包括硬件损坏、保修失效、数据丢失或账号/赛事损失），无论基于合同、侵权（含过失）、严格责任或其他法理。
 - **无维护与支持义务**：作者与贡献者不承担任何技术支持、故障修复、设备赔偿或适配未来官方固件/操作系统的义务。
 
-This project is licensed under the [MIT License](LICENSE). TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW:
+This project is licensed under the [Non-Commercial Personal Use & Substantive Derivative License](LICENSE) (free for personal use, UI customization, and core logic improvements; strictly non-commercial and no verbatim reposting/reskinning). TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW:
 
 > **THE SOFTWARE AND DOCUMENTATION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, COMPATIBILITY, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS, MAINTAINERS, OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY—WHETHER IN AN ACTION OF CONTRACT, TORT (INCLUDING NEGLIGENCE), STRICT LIABILITY, OR OTHERWISE—ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE, INCLUDING HARDWARE MALFUNCTION, ONBOARD MEMORY CORRUPTION, WARRANTY LOSS, BATTERY DAMAGE, DATA LOSS, OR ACCOUNT/TOURNAMENT PENALTIES. THE AUTHORS ASSUME NO OBLIGATION TO PROVIDE SUPPORT, UPDATES, OR MAINTENANCE.**
 
