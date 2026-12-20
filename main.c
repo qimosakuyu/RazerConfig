@@ -33,7 +33,7 @@ typedef struct {
     int rxSlots, rxSlotVerOK;
     int activeStage, activeStageOK, rateStored, rateStoredOK;
     PollingState polling;
-    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiSyncOnly, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
+    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiPaw3399, spiFocusX26k, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     FrameSyncInfo fs;
     int threshOK[4], thresh[4], customCurveOK;
@@ -121,12 +121,24 @@ static int needsSensorHook(int key) {
     return (key >= 2 && key <= 5) || key == 12 || key == 13 || key == 15 || key == 16;
 }
 
+static int fpsPresetCountForState(const Snapshot *s) {
+    if (s && (s->spiPaw3399 || s->spiFocusX26k)) return 2;
+    return FPS_PRESET_COUNT;
+}
+
+static int deviceAllowsSensorKey(const Snapshot *s, int k) {
+    if (s->spiAllowed) return 1;
+    if (s->spiPaw3399) return k == 2 || k == 3 || k == 13;
+    if (s->spiFocusX26k) return k == 2 || k == 13;
+    return 0;
+}
+
 static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *), int firstKey) {
     int k;
     for (k = firstKey; k < KEYS; k++) {
         if (k == 14 && !s->hasRxLed) { s->valid[k] = 0; continue; }
         if ((k == 8 || k == 9) && !s->isWireless && !s->hasBattery) { s->valid[k] = 0; continue; }
-        if (needsSensorHook(k) && !(s->spiAllowed || (k == 3 && s->spiSyncOnly))) { s->valid[k] = 0; continue; }
+        if (needsSensorHook(k) && !deviceAllowsSensorKey(s, k)) { s->valid[k] = 0; continue; }
         s->valid[k] = (!needsSensorHook(k) || s->hook == 1) && reader(k, &s->value[k]);
     }
 }
@@ -144,7 +156,8 @@ static void applyDeviceCapsForPid(Snapshot *s, int pid) {
     s->isBluetooth = devHasCap(dev, DEV_BLUETOOTH);
     s->isRxPollingProxy = devHasCap(dev, DEV_RX_POLLING_PROXY);
     s->spiAllowed = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_ALLOW);
-    s->spiSyncOnly = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_SYNC_ONLY);
+    s->spiPaw3399 = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_PAW3399);
+    s->spiFocusX26k = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_FOCUSX26K);
 }
 
 static int currentMaxDpi(void) {
@@ -213,7 +226,7 @@ static void readAll(Snapshot *s) {
     if (devHasCap(findKnownRazerDevice(s->pid), DEV_POLL_ONLY)) return;
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
-    s->hook = (s->spiAllowed || s->spiSyncOnly) ? probeSensorHook() : 0;
+    s->hook = (s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k) ? probeSensorHook() : 0;
     if (s->spiAllowed && s->hook == 1) refreshFs(&s->fs);
     s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting, 1);
@@ -529,6 +542,7 @@ static void options(void) {
     const wchar_t *symZH[] = {L"低", L"中", L"高", L"非对称"};
     for (i = 0; i < 4; i++) item(201, zh ? symZH[i] : sym[i]);
     for (i = 1; i <= 5; i++) { wchar_t s[4]; formatArray(s, L"%d", i); item(215, s); }
+    /* Populated dynamically in populateFpsOptions() */
     item(202, L"20,000 FPS");
     item(202, tr(L"13,000 FPS candidate", L"13,000 FPS 候选"));
     item(202, tr(L"Dynamic", L"动态"));
@@ -828,6 +842,26 @@ static void render(void) {
         SendMessageW(ui(201), CB_RESETCONTENT, 0, 0);
         for (i = 0; i < lodItems; i++) item(201, zh ? symZH[i] : sym[i]);
     }
+    {
+        SendMessageW(ui(202), CB_RESETCONTENT, 0, 0);
+        if (state.spiPaw3399) {
+            item(202, tr(L"PAW3399 High-Speed (0x2F)", L"PAW3399 高速有线档 (0x2F)"));
+            item(202, tr(L"PAW3399 Standard (0x32)", L"PAW3399 标准无线档 (0x32)"));
+        } else if (state.spiFocusX26k) {
+            item(202, tr(L"Focus X 26K High-FPS (0x29)", L"Focus X 26K 高帧竞技档 (0x29)"));
+            item(202, tr(L"Focus X 26K Standard (0x53)", L"Focus X 26K 标准省电档 (0x53)"));
+        } else {
+            item(202, L"20,000 FPS");
+            item(202, tr(L"13,000 FPS candidate", L"13,000 FPS 候选"));
+            item(202, tr(L"Dynamic", L"动态"));
+            item(202, tr(L"Factory high", L"出厂高帧"));
+            item(202, tr(L"FW high-frame", L"固件高帧"));
+            item(202, tr(L"FW high-CPI", L"固件高 CPI"));
+            item(202, tr(L"FW mode 2", L"固件模式 2"));
+            item(202, tr(L"FW low-power", L"固件低功耗"));
+        }
+        item(202, tr(L"Custom / Unlisted", L"自定义配置"));
+    }
     for (i = 0; i < KEYS; i++) {
         int id = keyToId(i);
         EnableWindow(ui(id), editable && state.valid[i] && !(i == 0 && state.isBluetooth));
@@ -840,7 +874,7 @@ static void render(void) {
             if (state.valid[i]) { integerText(210, state.value[i] >> 8); integerText(211, state.value[i] & 255); }
             else { SetWindowTextW(ui(210), L""); SetWindowTextW(ui(211), L""); }
         } else if (i == 2) {
-            choose(id, state.valid[i] ? (state.value[i] >= 0 ? state.value[i] : FPS_PRESET_COUNT) : -1);
+            choose(id, state.valid[i] ? (state.value[i] >= 0 ? state.value[i] : fpsPresetCountForState(&state)) : -1);
         } else if (i == 5) {
             choose(id, state.valid[i] ? (state.value[i] >= 0 ? state.value[i] : LANDING_PRESET_COUNT) : -1);
         } else if (i == 15) {
@@ -900,7 +934,7 @@ static int valueFromUI(int k, int *v) {
     }
     n = choice(keyToId(k));
     if (n < 0) return 0;
-    if (k == 2 && n >= FPS_PRESET_COUNT) return 0;
+    if (k == 2 && n >= fpsPresetCountForState(&state)) return 0;
     if (k == 5 && n >= LANDING_PRESET_COUNT) return 0;
     if (k == 15 && n >= DEADZONE_PRESET_COUNT) return 0;
     if (k == 16 && n >= HIGHDPI_PRESET_COUNT) return 0;

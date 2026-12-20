@@ -272,15 +272,33 @@ static const Byte deadzoneValues[][3] = {{0x00, 0, 0}, {0x20, 0, 0}, {0x3f, 0, 0
 static const Byte highDpiValues[][3] = {{0x00, 0, 0}, {0x80, 0, 0}, {0x81, 0, 0}, {0x82, 0, 0}};
 
 typedef struct { const Field *fields; const Byte (*values)[3]; int n, m; } Preset;
+/* Verified native Tier-3 FPS tables from stock firmware binaries:
+   - PAW3399 (007A/7B/7C/7D/84/91): b07:42 = 0x2F (High-Speed/8K) vs 0x32 (Standard/Wireless).
+   - Focus X 26K (00C4/C5): b07:42 + b06:62 = {0x29, 0x20} (M0/M1 High-FPS) vs {0x53, 0x10} (M2/M3 Standard). */
+static const Field paw3399FpsFields[] = {{7, 0x42, 255}};
+static const Byte paw3399FpsValues[][3] = {{0x2F, 0, 0}, {0x32, 0, 0}};
+static const Preset paw3399FpsPreset = {paw3399FpsFields, paw3399FpsValues, 1, 2};
+static const Field focusX26kFpsFields[] = {{7, 0x42, 255}, {6, 0x62, 255}};
+static const Byte focusX26kFpsValues[][3] = {{0x29, 0x20, 0}, {0x53, 0x10, 0}};
+static const Preset focusX26kFpsPreset = {focusX26kFpsFields, focusX26kFpsValues, 2, 2};
+
 static const Preset presets[] = {
     {fpsFields, fpsValues, 3, FPS_PRESET_COUNT}, {syncField, syncValues, 1, 2},
     {downField, downValues, 1, 2}, {landingFields, landingValues, 2, 4},
     {deadzoneField, deadzoneValues, 1, 3}, {highDpiField, highDpiValues, 1, 4}
 };
 
+static int deviceIsPaw3399(void);
+static int deviceIsFocusX26k(void);
+
 static const Preset *presetForKey(int key)
 {
-    if (key >= 2 && key <= 5) return &presets[key - 2];
+    if (key == 2) {
+        if (deviceIsPaw3399()) return &paw3399FpsPreset;
+        if (deviceIsFocusX26k()) return &focusX26kFpsPreset;
+        return &presets[0];
+    }
+    if (key >= 3 && key <= 5) return &presets[key - 2];
     if (key == 15) return &presets[4];
     if (key == 16) return &presets[5];
     return NULL;
@@ -296,11 +314,13 @@ static int readFields(const Preset *p, int raw[3])
 
 static int deviceAllowsSpi(void);
 static int deviceAllowsSpiSync(void);
+static int deviceAllowsSpiRest(void);
+static int deviceAllowsSpiFps(void);
 
 static int presetIndex(const Preset *p, const int *raw)
 {
     int i, k;
-    if (p->fields == syncField && (raw[0] & 0xfe) != 0xfc && !(!deviceAllowsSpi() && deviceAllowsSpiSync() && (raw[0] & 0xfe) == 0xdc)) return -1;
+    if (p->fields == syncField && (raw[0] & 0xfe) != 0xfc && !(deviceIsPaw3399() && (raw[0] & 0xfe) == 0xdc)) return -1;
     for (k = 0; k < p->m; ++k) {
         for (i = 0; i < p->n; ++i)
             if ((raw[i] & p->fields[i].mask) != p->values[k][i]) break;
@@ -355,7 +375,7 @@ static int applyPreset(const Preset *p, int v)
         }
         orig[i] = observed;
         /* The separate 0xCC special-state path has no confirmed on encoding. */
-        if (f == syncField && (observed & 0xfe) != 0xfc && !(!deviceAllowsSpi() && deviceAllowsSpiSync() && (observed & 0xfe) == 0xdc)) return 0;
+        if (f == syncField && (observed & 0xfe) != 0xfc && !(deviceIsPaw3399() && (observed & 0xfe) == 0xdc)) return 0;
         desired = (observed & ~f->mask) | p->values[v][i];
         if (desired == observed) continue;
         written[i] = desired;
@@ -451,9 +471,29 @@ static int deviceAllowsSpi(void)
     return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW);
 }
 
+static int deviceIsPaw3399(void)
+{
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_PAW3399);
+}
+
+static int deviceIsFocusX26k(void)
+{
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_FOCUSX26K);
+}
+
 static int deviceAllowsSpiSync(void)
 {
-    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_SYNC_ONLY);
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399);
+}
+
+static int deviceAllowsSpiRest(void)
+{
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K);
+}
+
+static int deviceAllowsSpiFps(void)
+{
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K);
 }
 
 static int readStoredOn(int rx, int *rate, int *status)
@@ -941,7 +981,7 @@ int readSetting(int key, int *v)
     if (key == 14) return readReceiverLed(v);
     if (key == 12 || key == 13) {
         int val;
-        if (!deviceAllowsSpi() || !spi(2, 0, key == 12 ? 0x56 : 0x40, 0, &val)) return 0;
+        if (!(key == 13 ? deviceAllowsSpiRest() : deviceAllowsSpi()) || !spi(2, 0, key == 12 ? 0x56 : 0x40, 0, &val)) return 0;
         *v = key == 13 ? ((val >> 7) & 1) : (val == 0 ? 0 : val == 13 ? 1 : -1);
         return 1;
     }
@@ -949,7 +989,8 @@ int readSetting(int key, int *v)
     if (key == 1 || key == 10) return readLod(key, v);
     if (presetForKey(key)) {
         const Preset *p = presetForKey(key);
-        if (!(key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi()) || !readFields(p, raw)) return 0;
+        int okCap = key == 2 ? deviceAllowsSpiFps() : key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi();
+        if (!okCap || !readFields(p, raw)) return 0;
         *v = presetIndex(p, raw);
         return 1;
     }
@@ -978,14 +1019,17 @@ int writeSetting(int key, int v)
     if (key == 14) return writeReceiverLed(v);
     if (key == 12 || key == 13) {
         int cur, next, check, reg = key == 12 ? 0x56 : 0x40;
-        if (!deviceAllowsSpi() || (v != 0 && v != 1) || !spi(2, 0, reg, 0, &cur)) return 0;
+        if (!(key == 13 ? deviceAllowsSpiRest() : deviceAllowsSpi()) || (v != 0 && v != 1) || !spi(2, 0, reg, 0, &cur)) return 0;
         if (key == 12 && cur != 0 && cur != 13) return 0;
         next = key == 12 ? (v ? 13 : 0) : ((cur & 127) | (v << 7));
         return (next == cur || spi(1, 0, reg, next, &check)) &&
                spi(2, 0, reg, 0, &check) && check == next;
     }
     if (key == 1 || key == 10) return setLod(key, v);
-    if (presetForKey(key)) return (key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi()) && applyPreset(presetForKey(key), v);
+    if (presetForKey(key)) {
+        int okCap = key == 2 ? deviceAllowsSpiFps() : key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi();
+        return okCap && applyPreset(presetForKey(key), v);
+    }
     if (key == 0) return writePollingChecked(v, NULL);
     if (key == 8 || key == 9) {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());

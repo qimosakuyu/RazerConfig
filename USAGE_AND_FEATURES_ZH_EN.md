@@ -129,3 +129,14 @@
 4. Close the window after applying settings—zero background processes remain. Run `--selftest --en` in a terminal for offline verification.
 
 > **验证说明 / Verification Notice**: 所有构建、反汇编/模拟测试及校验均在离线环境完成；未标注实机验证的版本默认 `physical_confirmation: false`，刷机前请务必保留对应官方回滚包。 / All builds, emulation tests, and checksum audits are performed offline; unless explicitly stated otherwise, `physical_confirmation: false`—always keep the stock rollback package on hand.
+
+---
+
+## Tier-3 传感器原生解放明细 / Tier-3 Native Sensor Unlock Matrix (PAW3399 & Focus X 26K)
+
+所有寄存器地址与档位均从对应官方原厂固件二进制反汇编实证提取，**绝不混用不兼容的 PAW3950 寄存器，也绝不伪造芯片不支持的 20K/13K 帧率**：
+
+| 传感器家族 / 适用鼠标 | 已解放的原生 SPI 选项（大白话 + 寄存器） | 为什么这样分 / 安全护栏 |
+|---|---|---|
+| **PAW3399 (Focus+ 20K)**<br>毒蝰终极版 (007A/007B)<br>毒蝰 8KHz (0091)<br>炼狱蝰蛇 V2 Pro (007C/007D)<br>炼狱蝰蛇 V2 有线 (0084) | 1. **Motion Sync（运动同步）**：b13:0x48 bit 0（0xDC=关 / 0xDD=开）<br>2. **禁止传感器休眠（常驻唤醒）**：b00:0x40 bit 7（1=强制不休眠 / 0=允许休眠）<br>3. **PAW3399 原生帧率档位**：b07:0x42（0x2F=高速有线 8K 级 / 0x32=标准无线省电档） | 传输层严格白名单放行 0D:48、00:40、07:42，拦截所有 PAW3950 专属寄存器与 Frame Sync 指令；读改写前校验原值 |
+| **Focus X 26K (PAW3395 系)**<br>炼狱蝰蛇 V3 极速版 (00C4/00C5) | 1. **禁止传感器休眠（常驻唤醒）**：b00:0x40 bit 7（1=强制不休眠 / 0=允许休眠）<br>2. **Focus X 26K 原生帧率档位**：b07:0x42 + b06:0x62（0x29/0x20=高帧竞技档 / 0x53/0x10=标准省电档）<br>3. **修复**：移除错误的 b13:0x48 SPI 探测/写入（Focus X 26K 的 Motion Sync 走雷蛇原生 0B:10/0B:90 协议） | 传输层严格白名单放行 00:40、07:42、06:62，探测探针自动改读 00:40；拦截所有不兼容寄存器 |

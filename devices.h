@@ -15,7 +15,8 @@
 #define DEV_BLUETOOTH        (1u << 7) /* Bluetooth-only PID (fixed 125 Hz, read-only polling). */
 #define DEV_POLL_ONLY        (1u << 9) /* Only verified polling SETs, no profile or other writes. */
 #define DEV_SPI_ALLOW        (1u << 8)  /* Verified Focus Pro Gen-1/Gen-2 family allowed for raw SPI (0B:86). */
-#define DEV_SPI_SYNC_ONLY    (1u << 10) /* Verified PAW3399 / Focus X 26K: Motion Sync (0D:48 bit 0) via 0B:86 only. */
+#define DEV_SPI_PAW3399      (1u << 10) /* Verified PAW3399 (Focus+ 20K): 0D:48 Motion Sync, 00:40 Rest Disable, 07:42 FPS. */
+#define DEV_SPI_FOCUSX26K    (1u << 11) /* Verified Focus X 26K (PAW3395-family): 00:40 Rest Disable, 07:42+06:62 FPS. */
 
 /* Polling-rate protocol strategy (orthogonal to maxPollingHz). */
 enum {

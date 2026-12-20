@@ -1,4 +1,4 @@
-#include <stdio.h>
+﻿#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "settings.h"
@@ -858,6 +858,38 @@ int main(void) {
         CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
         mockFsBadReply = 0;
         CHECK(resetFrameSyncTelemetry() && mockFsResetCnt == 1);
+    }
+    /* Tier-3 PAW3399 (007A..0091) & Focus X 26K (00C4/00C5) native SPI settings tests */
+    {
+        int tv = -99;
+        /* PAW3399: Viper 8KHz (0091) & Viper Ultimate (007B) */
+        pid = 0x0091;
+        reg[7][0x42] = 0x2F; reg[13][0x48] = 0xDC; reg[0][0x40] = 0x83;
+        CHECK(readSetting(2, &tv) && tv == 0);
+        CHECK(writeSetting(2, 1) && reg[7][0x42] == 0x32 && readSetting(2, &tv) && tv == 1);
+        CHECK(writeSetting(2, 0) && reg[7][0x42] == 0x2F && readSetting(2, &tv) && tv == 0);
+        CHECK(!writeSetting(2, 2));
+        reg[7][0x42] = 0x11; CHECK(readSetting(2, &tv) && tv == -1);
+        CHECK(readSetting(3, &tv) && tv == 0);
+        CHECK(writeSetting(3, 1) && reg[13][0x48] == 0xDD && readSetting(3, &tv) && tv == 1);
+        CHECK(writeSetting(3, 0) && reg[13][0x48] == 0xDC);
+        CHECK(readSetting(13, &tv) && tv == 1);
+        CHECK(writeSetting(13, 0) && reg[0][0x40] == 0x03 && readSetting(13, &tv) && tv == 0);
+        CHECK(writeSetting(13, 1) && reg[0][0x40] == 0x83);
+        CHECK(!readSetting(4, &tv) && !readSetting(5, &tv) && !readSetting(12, &tv) && !readSetting(15, &tv) && !readSetting(16, &tv));
+        CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
+        /* Focus X 26K: DeathAdder V3 HyperSpeed (00C5) */
+        pid = 0x00C5;
+        reg[7][0x42] = 0x29; reg[6][0x62] = 0x20; reg[0][0x40] = 0x80;
+        CHECK(readSetting(2, &tv) && tv == 0);
+        CHECK(writeSetting(2, 1) && reg[7][0x42] == 0x53 && reg[6][0x62] == 0x10 && readSetting(2, &tv) && tv == 1);
+        CHECK(writeSetting(2, 0) && reg[7][0x42] == 0x29 && reg[6][0x62] == 0x20 && readSetting(2, &tv) && tv == 0);
+        CHECK(!writeSetting(2, 2));
+        CHECK(readSetting(13, &tv) && tv == 1);
+        CHECK(writeSetting(13, 0) && reg[0][0x40] == 0x00 && readSetting(13, &tv) && tv == 0);
+        CHECK(writeSetting(13, 1) && reg[0][0x40] == 0x80);
+        CHECK(!readSetting(3, &tv) && !readSetting(4, &tv) && !readSetting(5, &tv) && !readSetting(12, &tv) && !readSetting(15, &tv) && !readSetting(16, &tv));
+        CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
     }
     pid = 0x00E5;
     CHECK(!writeFrameSyncConfig(1, 18, 6, 0) && !resetFrameSyncTelemetry());

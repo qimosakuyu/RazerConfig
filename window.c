@@ -1,4 +1,4 @@
-#include "profile.c"
+﻿#include "profile.c"
 
 typedef struct {
     int active, pairedPid;
@@ -828,7 +828,7 @@ static void handleControl(int id, int event) {
         else if (id == 220) key = 15;
         else if (id == 221) key = 16;
         else { key = id - 200; if (id == 211) key = 10; if (id >= 212) key = id - 201; }
-        if (id == 202 && choice(202) >= FPS_PRESET_COUNT) {
+        if (id == 202 && choice(202) >= fpsPresetCountForState(&state)) {
             /* Custom/Unlisted is read-only: revert to original preset if one existed. */
             if (state.valid[2] && state.value[2] >= 0) {
                 rendering = 1; choose(202, state.value[2]); rendering = 0;

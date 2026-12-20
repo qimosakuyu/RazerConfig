@@ -295,13 +295,26 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
     if (cls == 0x0b && cmd == 0x86) {
         const RazerDeviceInfo *spiDev = findKnownRazerDevice(activePid);
         int fullSpi = devHasCap(spiDev, DEV_SPI_ALLOW);
-        int syncSpi = devHasCap(spiDev, DEV_SPI_SYNC_ONLY);
-        if (!spiDev || (!fullSpi && !syncSpi)) {
+        int paw3399Spi = devHasCap(spiDev, DEV_SPI_PAW3399);
+        int focusXSpi = devHasCap(spiDev, DEV_SPI_FOCUSX26K);
+        if (!spiDev || (!fullSpi && !paw3399Spi && !focusXSpi)) {
             if (replyStatus) *replyStatus = 5;
             return 0;
         }
         if (!fullSpi) {
-            if (len != 4 || (t[9] != 1 && t[9] != 2) || t[10] != 13 || t[11] != 0x48) {
+            int allowedReg = 0;
+            if (len == 4 && (t[9] == 1 || t[9] == 2)) {
+                if (paw3399Spi) {
+                    allowedReg = (t[10] == 13 && t[11] == 0x48) ||
+                                 (t[10] == 0  && t[11] == 0x40) ||
+                                 (t[10] == 7  && t[11] == 0x42);
+                } else if (focusXSpi) {
+                    allowedReg = (t[10] == 0  && t[11] == 0x40) ||
+                                 (t[10] == 7  && t[11] == 0x42) ||
+                                 (t[10] == 6  && t[11] == 0x62);
+                }
+            }
+            if (!allowedReg) {
                 if (replyStatus) *replyStatus = 5;
                 return 0;
             }
@@ -605,6 +618,9 @@ int probeSensorHook(void) {
     BYTE args[4] = {2, 13, 0x48, 0};
     int status, ok, tx;
     enterTransport();
+    if (devHasCap(findKnownRazerDevice(activePid), DEV_SPI_FOCUSX26K)) {
+        args[1] = 0; args[2] = 0x40;
+    }
     tx = activeTx ? activeTx : MOUSE_TX;
     ok = exchangeStatus(active, tx, 11, 0x86, args, 4, NULL, &status);
     lastStatus = status;
