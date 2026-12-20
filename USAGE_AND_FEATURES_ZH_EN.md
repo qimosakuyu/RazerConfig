@@ -37,7 +37,7 @@
 ### 2.4 硬件移动同步 / Motion Sync (USB/RF Sync)
 
 - **开了有什么用（ON）**: 开启 Motion Sync：传感器每次采样都对齐 USB/无线轮询节拍，微调和慢速跟枪的轨迹极其平滑均匀，消除采样与回报错位带来的微抖。
-- **关了有什么用（OFF）**: 关闭 Motion Sync：传感器按自身自由频率出数，主机来查就直接拿最新值，理论极限延迟可少约半个轮询周期（8000Hz 下仅约 0.06ms，1000Hz 下约 0.5ms）。
+- **关了有什么用（OFF）**: 关闭 Motion Sync：传感器按自身自由频率出数，主机来查就直接拿最新值，理论极限延迟可少约半个轮询周期（8000Hz 下平均约 0.06ms / 最坏 0.125ms，1000Hz 下平均约 0.5ms / 最坏 1.0ms）。
 - **专业术语说明**: 将光学传感器 SPI 帧采样周期与 USB SOF / 2.4GHz 射频发包时钟锁相，消除采样时钟与轮询时钟不同步导致的拍频抖动（Polling Interval Jitter），代价是引入不超过半个轮询周期的确定性相位等待延迟。
 - **大白话说明**: 开了以后传感器踩着电脑节奏交作业，跟枪丝滑不抖；关了就是不等节拍直接抢跑，极客测试延迟略低一点点，但在 2K/4K/8K 回报率下这个延迟差几乎感觉不到，追求稳健跟枪建议开。
 - **English Guide**: **ON:** Phase-locks sensor SPI sampling to USB/RF polling intervals, eliminating beat-frequency jitter for ultra-smooth tracking. **OFF:** Runs unsynchronized for ~0.5 poll period lower theoretical latency (0.5ms @ 1kHz, 0.06ms @ 8kHz) with slightly less uniform intervals.
@@ -71,7 +71,8 @@
 - **大白话解释**: 平时用 400/800/1600/3200 DPI 打游戏直接选 **全关 Raw**，零滤波延迟最干脆；只有在超高 DPI（如 6400+）觉得光标有细微锯齿抖动时，再按需切到中度或重度平滑。
 
 ### 2.8.1 动态降频抑制 / CPI Downshift Disable（`05:44` bit6，PAW3950 专属）
-- **默认（`0x00`）vs 关闭降频（`0x40`）**: 禁止 PAW3950 在低速微动时自动下调内部跟踪倍率，消除极慢速微调准星时的“发肉感”，让慢拉与快甩手感一致。
+- **默认（bit6=0）vs 关闭降频（bit6=1，掩码 `0x40`）**: 禁止 PAW3950 在低速微动时自动下调内部跟踪倍率，消除极慢速微调准星时的“发肉感”，让慢拉与快甩手感一致。RazerConfig 对所有位域寄存器（`0D:48` bit0、`05:44` bit6、`06:6B` 掩码 `0x3F`、`0D:4F` 掩码 `0x83`、`00:40` bit7）均执行按位读改写（RMW），安全保留其余原厂位（例如炼狱蝰蛇 V3 有线版 `05:44=0x45` 的低位 `0x05`）。
+- **重要边界（炼狱蝰蛇 V4 Pro · `00BE/00BF`）**: 虽然 `devices.c` 已为 `00BE/00BF` 预留 `DEV_SPI_ALLOW` 标志，但 `DeathAdderV4ProFirmwareTools` 当前仅提供离线 SUIT 补丁、**暂不含 `0B:86` 实时 SPI 钩子**，因此上述 8 项实时 SPI 调参暂不适用于炼狱蝰蛇 V4 Pro。
 
 ### 2.8.2 落地响应 / Landing Response（`0C:4D + 18:54`，PAW3950 专属 4 档）
 - **全部可选档位**: **6.25 ms 极短（`0x02/0x02`）**、**12.5 ms 适中（`0x04/0x04`）**、**450 ms 原厂（`0x90/0x90`）**、**固件高 CPI（`0x10/0x10`）**。
