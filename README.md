@@ -1,6 +1,6 @@
 # RazerConfig · Universal Razer Mouse Configuration Tool
 
-**Windows x64 · 公开正式版 v1.0.6** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.6) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
+**Windows x64 · 公开正式版 v1.0.7** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
 
 ### v1.0.6 正式版更新（整合 Polling RC2–RC6 全部回报率与配置安全加固）
 
@@ -67,7 +67,7 @@ pwsh -NoProfile -File .\build.ps1
 
 ## 高级传感器逐档说明
 
-以下按 **RazerConfig v1.0.5** 的界面顺序。档位名和数值来自界面；「原厂」是预设标签，不表示每只鼠标的出厂值都相同。「可能」是需要实际对比的取舍，不是实测成绩。高级页同时包含**原厂协议项**和 **Livehook 项**：后者不刷兼容固件一般不可用；前者同样要设备能读回，不支持则灰显。未知机型默认只读。
+以下按 **RazerConfig v1.0.7** 的界面顺序。档位名和数值来自界面；「原厂」是预设标签，不表示每只鼠标的出厂值都相同。「可能」是需要实际对比的取舍，不是实测成绩。高级页同时包含**原厂协议项**和 **Livehook 项**：后者不刷兼容固件一般不可用；前者同样要设备能读回，不支持则灰显。未知机型默认只读。
 
 ### 1. 传感器帧率（Livehook）
 

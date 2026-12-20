@@ -3,7 +3,7 @@
 
 ## 1. 仓库定位与硬件范围 / Overview & Hardware Scope
 
-- **适用型号 / Supported Models**: 覆盖雷蛇主流 PAW3950（Focus Pro 30K/35K/45K）、Focus X 26K 及 PAW3399（Focus+ 20K，含 8 款 DEV_SPI_SYNC_ONLY 设备）全系有线/无线鼠标（毒蝰 V4 Pro 请使用独立仓库 ViperV4ProConfig） / Supports mainstream Razer PAW3950 (Focus Pro 30K/35K/45K), Focus X 26K, and PAW3399 (Focus+ 20K, 8 DEV_SPI_SYNC_ONLY PIDs) wired/wireless mice (for Viper V4 Pro, use standalone ViperV4ProConfig)
+- **适用型号 / Supported Models**: 覆盖雷蛇主流 PAW3950（Focus Pro 30K/35K/45K）、Focus X 26K（2 款 DEV_SPI_FOCUSX26K 设备）及 PAW3399（Focus+ 20K，6 款 DEV_SPI_PAW3399 设备）全系有线/无线鼠标（毒蝰 V4 Pro 请使用独立仓库 ViperV4ProConfig） / Supports mainstream Razer PAW3950 (Focus Pro 30K/35K/45K), Focus X 26K (2 DEV_SPI_FOCUSX26K PIDs), and PAW3399 (Focus+ 20K, 6 DEV_SPI_PAW3399 PIDs) wired/wireless mice (for Viper V4 Pro, use standalone ViperV4ProConfig)
 - **光学传感器 / Optical Sensor**: PAW3950 / Focus X 26K / PAW3399 (Focus+ 20K)
 - **配套仓库 / Companion Repo**: https://github.com/qimosakuyu/ViperFirmwareTools （及各型号独立固件仓库）
 - **开源协议 / License**: MIT 开源协议（详见 LICENSE） (MIT License (see LICENSE))
@@ -82,13 +82,13 @@
 - **大白话说明**: 很多人握鼠标其实微微歪着几度，横着拉枪准星会斜着往上或往下飘。调一下角度校准就能把歪掉的拉枪线掰平；习惯原始手感的保持 0 度即可。
 - **English Guide**: **Non-Zero Angle:** Applies a 2D rotation correction to raw (dX, dY) motion to compensate for natural wrist tilt. **0° (Off):** Raw physical sensor orientation.
 
-### 2.10 PAW3399 专用安全隔离模式 / PAW3399 DEV_SPI_SYNC_ONLY Mode
+### 2.10 Tier-3 原生寄存器白名单模式 / PAW3399 (DEV_SPI_PAW3399) & Focus X 26K (DEV_SPI_FOCUSX26K)
 
-- **开了有什么用（ON）**: 在 RazerConfig 中自动识别 PAW3399 芯片：仅开放该芯片原生支持的 0B:86 SPI 读写与硬件同步开关，自动屏蔽不兼容的 PAW3950 专属寄存器写入。
+- **开了有什么用（ON）**: 在 RazerConfig v1.0.7 中自动识别 6 款 PAW3399 设备（DEV_SPI_PAW3399）与 2 款 Focus X 26K 设备（DEV_SPI_FOCUSX26K），按反汇编验证的原厂寄存器白名单精准开放防休眠（00:40）、原生帧率档（PAW3399 07:42；Focus X 26K 07:42+06:62）及 PAW3399 移动同步（0D:48），自动屏蔽不兼容的 PAW3950 专属寄存器写入。
 - **关了有什么用（OFF）**: 若用错不支持该芯片的旧工具强写 PAW3950 寄存器：可能导致传感器异常或死机（必须重插复位）。
-- **专业术语说明**: PAW3399（Focus+ 20K）与 PAW3950 的寄存器地址映射不同。RazerConfig 通过 DEV_SPI_SYNC_ONLY 能力标志位在传输层与 UI 层双重隔离，确保 PAW3399 设备仅下发经过验证的安全 SPI 指令。
-- **大白话说明**: 老一代 Focus+ 20K（PAW3399）和新款 3950 芯片内部菜单不一样。驱动会自动认出它是 PAW3399，只给你开它真正支持且安全的功能，防乱写把鼠标写卡死。
-- **English Guide**: **Enabled Automatically in RazerConfig:** Detects PAW3399 (Focus+ 20K) PIDs and enables safe SPI sync/register access while blocking incompatible PAW3950-only writes.
+- **专业术语说明**: PAW3399（Focus+ 20K）与 Focus X 26K 的寄存器地址映射与 PAW3950 不同。RazerConfig v1.0.7 通过 DEV_SPI_PAW3399 与 DEV_SPI_FOCUSX26K 能力标志位在传输层与 UI 层双重白名单隔离，确保仅下发经过验证的安全 SPI 指令。
+- **大白话说明**: 老一代 Focus+ 20K（PAW3399）和 Focus X 26K 跟新款 3950 芯片内部菜单不一样。驱动会自动认出芯片型号，把防休眠和原生高帧率等安全选项全开给你，同时挡住不兼容的 3950 寄存器防止写卡死。
+- **English Guide**: **Enabled Automatically in RazerConfig v1.0.7:** Splits legacy Tier-3 devices into DEV_SPI_PAW3399 (6 PIDs) and DEV_SPI_FOCUSX26K (2 PIDs), unlocking verified Prevent Sleep (00:40), native FPS presets (07:42 / 06:62), and PAW3399 Motion Sync (0D:48) while blocking incompatible PAW3950-only writes.
 
 ### 2.11 无线休眠与低电量模式 / Wireless Sleep & Low-Power Threshold
 
