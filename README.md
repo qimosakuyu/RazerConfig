@@ -201,3 +201,29 @@ This project respects third-party intellectual property and trademark rights. If
 |---|---|---|
 | **PAW3399 (Focus+ 20K)**<br>毒蝰终极版 (007A/007B)<br>毒蝰 8KHz (0091)<br>炼狱蝰蛇 V2 Pro (007C/007D)<br>炼狱蝰蛇 V2 有线 (0084) | 1. **Motion Sync（运动同步）**：b13:0x48 bit 0（0xDC=关 / 0xDD=开）<br>2. **禁止传感器休眠（常驻唤醒）**：b00:0x40 bit 7（1=强制不休眠 / 0=允许休眠）<br>3. **PAW3399 原生帧率档位**：b07:0x42（0x2F=高速有线 8K 级 / 0x32=标准无线省电档） | 传输层严格白名单放行 0D:48、00:40、07:42，拦截所有 PAW3950 专属寄存器与 Frame Sync 指令；读改写前校验原值 |
 | **Focus X 26K (PAW3395 系)**<br>炼狱蝰蛇 V3 极速版 (00C4/00C5) | 1. **禁止传感器休眠（常驻唤醒）**：b00:0x40 bit 7（1=强制不休眠 / 0=允许休眠）<br>2. **Focus X 26K 原生帧率档位**：b07:0x42 + b06:0x62（0x29/0x20=高帧竞技档 / 0x53/0x10=标准省电档）<br>3. **修复**：移除错误的 b13:0x48 SPI 探测/写入（Focus X 26K 的 Motion Sync 走雷蛇原生 0B:10/0B:90 协议） | 传输层严格白名单放行 00:40、07:42、06:62，探测探针自动改读 00:40；拦截所有不兼容寄存器 |
+
+---
+
+## 一张表看懂：怎么区分我的鼠标？（完全不会分不清 / 绝不写错）
+
+每只雷蛇鼠标芯片里都烧录了唯一的硬件身份证号（USB PID）。插上电脑后，**驱动和固件会自动认身份证，绝对不会张冠李戴**：
+
+1. **驱动自动按芯片分流**：RazerConfig 读到 PID 后，自动只显示和放行这颗芯片实证支持的选项；不兼容的寄存器在界面灰掉的同时，**底层传输层也会硬拦截（发包数 = 0）**，物理上不可能写错寄存器。
+2. **刷固件也不会刷错**：每个解锁固件升级器都保留原厂 PID 校验，插错鼠标根本点不亮更新按钮。
+3. **只有 2 个驱动，记一句话就够**：**毒蝰 V4 Pro 用专属的 ViperV4ProConfig.exe，其余所有雷蛇鼠标通吃 RazerConfig.exe**。
+
+| 鼠标型号（硬件 PID） | 芯片平台 | 用哪个驱动 | 对应解锁固件仓库 | 刷完后自动解放的功能（不刷也能用基础 DPI / 回报率 / LOD） |
+|---|---|---|---|---|
+| **毒蝰 V4 Pro** (00E5/00E6) | Focus Pro 50K Gen-3 | **ViperV4ProConfig.exe** | [ViperV4ProFirmwareTools](https://github.com/qimosakuyu/ViperV4ProFirmwareTools) | 原生 1-DPI 精调 + 4 档大白话手感预设（原厂柔稳 / V3P 干脆 / 16K 极脆锁相 / 自由异步裸感）+ 防休眠 + 完整帧同步 |
+| **毒蝰 V3 Pro / 毒蝰 V2 Pro / 毒蝰 Mini SE / 蝰蛇 V4 Pro / 蝰蛇 V3 Pro / 蝰蛇 V3 有线** | PAW3950 (Focus Pro 30K/35K/45K) | **RazerConfig.exe** | [ViperFirmwareTools](https://github.com/qimosakuyu/ViperFirmwareTools) 等对应型号仓库 | **全项满血解放**：8 档传感器帧率（含 20K / 13K 候选 / 动态）+ Frame Sync 帧同步 + Motion Sync + 防休眠 + 直线修正 + CPI 降档 + 落地恢复 + 静止死区 + 高 DPI 平滑 |
+| **毒蝰终极版** (007A/007B)<br>**毒蝰 8KHz** (0091)<br>**蝰蛇 V2 Pro** (007C/007D)<br>**蝰蛇 V2 有线** (0084) | PAW3399 (Focus+ 20K) | **RazerConfig.exe** | [ViperUltimateFirmwareTools](https://github.com/qimosakuyu/ViperUltimateFirmwareTools) / [Viper8KFirmwareTools](https://github.com/qimosakuyu/Viper8KFirmwareTools) / [DeathAdderV2ProFirmwareTools](https://github.com/qimosakuyu/DeathAdderV2ProFirmwareTools) / [DeathAdderV2WiredFirmwareTools](https://github.com/qimosakuyu/DeathAdderV2WiredFirmwareTools) | **自动识别为 PAW3399**：Motion Sync（0D:48）+ 禁止传感器休眠（00:40）+ PAW3399 原生 2 档帧率（0x2F 高速 8K 级 / 0x32 标准无线档） |
+| **蝰蛇 V3 极速版** (00C4/00C5) | Focus X 26K (PAW3395 系) | **RazerConfig.exe** | [DeathAdderV3HyperSpeedFirmwareTools](https://github.com/qimosakuyu/DeathAdderV3HyperSpeedFirmwareTools) | **自动识别为 Focus X 26K**：禁止传感器休眠（00:40）+ Focus X 26K 原生 2 档帧率（0x29 高帧竞技档 / 0x53 标准省电档）+ 原生协议 Motion Sync |
+| **其余 90+ 款雷蛇鼠标 / 接收器** | 原厂通用协议 | **RazerConfig.exe** | 无需刷固件 | 自动只开原厂安全项（DPI / 回报率 / LOD / 电量 / 休眠 / 按键），高级 SPI 全部锁定防误写 |
+
+---
+
+### 本版校验信息（v1.0.7）
+- 文件：RazerConfig.exe（231,936 字节，AMD64 免安装单文件）
+- SHA-256：FBDA6936E6187D55A7C4DB20830A1B88074497AF8A0C3E101A48559552DB1AF3
+- 离线验收：check-settings 4533/4533、check-transport 183/183、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。
+
