@@ -1,4 +1,4 @@
-#include "app.h"
+﻿#include "app.h"
 #include "settings.h"
 #include "layout.c"
 #include <stdarg.h>
@@ -33,7 +33,7 @@ typedef struct {
     int rxSlots, rxSlotVerOK;
     int activeStage, activeStageOK, rateStored, rateStoredOK;
     PollingState polling;
-    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
+    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiSyncOnly, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     FrameSyncInfo fs;
     int threshOK[4], thresh[4], customCurveOK;
@@ -126,7 +126,7 @@ static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *), int fi
     for (k = firstKey; k < KEYS; k++) {
         if (k == 14 && !s->hasRxLed) { s->valid[k] = 0; continue; }
         if ((k == 8 || k == 9) && !s->isWireless && !s->hasBattery) { s->valid[k] = 0; continue; }
-        if (needsSensorHook(k) && !s->spiAllowed) { s->valid[k] = 0; continue; }
+        if (needsSensorHook(k) && !(s->spiAllowed || (k == 3 && s->spiSyncOnly))) { s->valid[k] = 0; continue; }
         s->valid[k] = (!needsSensorHook(k) || s->hook == 1) && reader(k, &s->value[k]);
     }
 }
@@ -144,6 +144,7 @@ static void applyDeviceCapsForPid(Snapshot *s, int pid) {
     s->isBluetooth = devHasCap(dev, DEV_BLUETOOTH);
     s->isRxPollingProxy = devHasCap(dev, DEV_RX_POLLING_PROXY);
     s->spiAllowed = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_ALLOW);
+    s->spiSyncOnly = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_SYNC_ONLY);
 }
 
 static int currentMaxDpi(void) {
@@ -212,7 +213,7 @@ static void readAll(Snapshot *s) {
     if (devHasCap(findKnownRazerDevice(s->pid), DEV_POLL_ONLY)) return;
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
-    s->hook = s->spiAllowed ? probeSensorHook() : 0;
+    s->hook = (s->spiAllowed || s->spiSyncOnly) ? probeSensorHook() : 0;
     if (s->spiAllowed && s->hook == 1) refreshFs(&s->fs);
     s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting, 1);

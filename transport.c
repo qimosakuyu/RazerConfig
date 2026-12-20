@@ -1,4 +1,4 @@
-/* Win32 HID feature transport for Razer gaming mice (VID 0x1532). */
+﻿/* Win32 HID feature transport for Razer gaming mice (VID 0x1532). */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <string.h>
@@ -294,11 +294,19 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
     readOnly = (cmd & 0x80) != 0;
     if (cls == 0x0b && cmd == 0x86) {
         const RazerDeviceInfo *spiDev = findKnownRazerDevice(activePid);
-        if (!spiDev || !devHasCap(spiDev, DEV_SPI_ALLOW)) {
+        int fullSpi = devHasCap(spiDev, DEV_SPI_ALLOW);
+        int syncSpi = devHasCap(spiDev, DEV_SPI_SYNC_ONLY);
+        if (!spiDev || (!fullSpi && !syncSpi)) {
             if (replyStatus) *replyStatus = 5;
             return 0;
         }
-        if (len == 4 && (t[9] == 1 || t[9] == 2)) {
+        if (!fullSpi) {
+            if (len != 4 || (t[9] != 1 && t[9] != 2) || t[10] != 13 || t[11] != 0x48) {
+                if (replyStatus) *replyStatus = 5;
+                return 0;
+            }
+            readOnly = t[9] == 2;
+        } else if (len == 4 && (t[9] == 1 || t[9] == 2)) {
             readOnly = t[9] == 2;
         } else if (len == 6 && t[9] == 0x10) {
             readOnly = 0;

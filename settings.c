@@ -1,4 +1,4 @@
-/* Verified read-before-write / read-after-write settings layer. */
+﻿/* Verified read-before-write / read-after-write settings layer. */
 #include <string.h>
 #include "settings.h"
 #include "devices.h"
@@ -446,6 +446,11 @@ static int readPollingV2Ex(int selector, int *result, int *matchedLen, int *outS
 static int deviceAllowsSpi(void)
 {
     return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW);
+}
+
+static int deviceAllowsSpiSync(void)
+{
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_SYNC_ONLY);
 }
 
 static int readStoredOn(int rx, int *rate, int *status)
@@ -941,7 +946,7 @@ int readSetting(int key, int *v)
     if (key == 1 || key == 10) return readLod(key, v);
     if (presetForKey(key)) {
         const Preset *p = presetForKey(key);
-        if (!deviceAllowsSpi() || !readFields(p, raw)) return 0;
+        if (!(key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi()) || !readFields(p, raw)) return 0;
         *v = presetIndex(p, raw);
         return 1;
     }
@@ -977,7 +982,7 @@ int writeSetting(int key, int v)
                spi(2, 0, reg, 0, &check) && check == next;
     }
     if (key == 1 || key == 10) return setLod(key, v);
-    if (presetForKey(key)) return deviceAllowsSpi() && applyPreset(presetForKey(key), v);
+    if (presetForKey(key)) return (key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi()) && applyPreset(presetForKey(key), v);
     if (key == 0) return writePollingChecked(v, NULL);
     if (key == 8 || key == 9) {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());

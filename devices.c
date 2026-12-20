@@ -1,4 +1,4 @@
-#include "devices.h"
+﻿#include "devices.h"
 #include <stddef.h>
 
 /* Shorthand cap combinations for readability (keeps table compact and auditable). */
@@ -33,7 +33,7 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00A6, L"Viper V2 Pro Wireless",         0x1F, POLL_AUTO,     30000, 1000, C_W_SPI },
     { 0x009E, L"Viper Mini SE USB",             0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },
     { 0x009F, L"Viper Mini SE Wireless",        0x1F, POLL_V2_ONLY,  30000, 8000, C_W_HP_LED | DEV_SPI_ALLOW },
-    { 0x0091, L"Viper 8KHz",                    0x1F, POLL_V2_ONLY,  20000, 8000, DEV_HYPERPOLLING },
+    { 0x0091, L"Viper 8KHz",                    0x1F, POLL_V2_ONLY,  20000, 8000, DEV_HYPERPOLLING | DEV_SPI_SYNC_ONLY },
     { 0x008A, L"Viper Mini",                    0x1F, POLL_AUTO,      8500, 1000, 0 },
     { 0x007A, L"Viper Ultimate USB",            0x1F, POLL_AUTO,     20000, 1000, C_U_BAT },
     { 0x007B, L"Viper Ultimate Wireless",       0x1F, POLL_AUTO,     20000, 1000, C_W },
@@ -47,11 +47,11 @@ static const RazerDeviceInfo knownDevices[] = {
     { 0x00B7, L"DeathAdder V3 Pro Wireless",    0x1F, POLL_AUTO,     30000, 1000, C_W_SPI },
     { 0x00C2, L"DeathAdder V3 Pro USB (Alt)",   0x1F, POLL_AUTO,     30000, 1000, C_U_BSPI },
     { 0x00C3, L"DeathAdder V3 Pro HyperPolling", 0x1F, POLL_V2_ONLY, 30000, 8000, C_W_HP | DEV_SPI_ALLOW },
-    { 0x00C4, L"DeathAdder V3 HyperSpeed USB",  0x1F, POLL_AUTO,     26000, 1000, C_U_BAT },
-    { 0x00C5, L"DeathAdder V3 HyperSpeed",      0x1F, POLL_AUTO,     26000, 1000, C_W },
-    { 0x0084, L"DeathAdder V2",                 0x1F, POLL_AUTO,     20000, 1000, 0 },
-    { 0x007C, L"DeathAdder V2 Pro USB",         0x1F, POLL_AUTO,     20000, 1000, C_U_BAT },
-    { 0x007D, L"DeathAdder V2 Pro Wireless",    0x1F, POLL_AUTO,     20000, 1000, C_W },
+    { 0x00C4, L"DeathAdder V3 HyperSpeed USB",  0x1F, POLL_AUTO,     26000, 1000, C_U_BAT | DEV_SPI_SYNC_ONLY },
+    { 0x00C5, L"DeathAdder V3 HyperSpeed",      0x1F, POLL_AUTO,     26000, 1000, C_W | DEV_SPI_SYNC_ONLY },
+    { 0x0084, L"DeathAdder V2",                 0x1F, POLL_AUTO,     20000, 1000, DEV_SPI_SYNC_ONLY },
+    { 0x007C, L"DeathAdder V2 Pro USB",         0x1F, POLL_AUTO,     20000, 1000, C_U_BAT | DEV_SPI_SYNC_ONLY },
+    { 0x007D, L"DeathAdder V2 Pro Wireless",    0x1F, POLL_AUTO,     20000, 1000, C_W | DEV_SPI_SYNC_ONLY },
     { 0x008C, L"DeathAdder V2 Mini",            0x1F, POLL_AUTO,      8500, 1000, 0 },
     { 0x00A1, L"DeathAdder V2 Lite",            0x1F, POLL_AUTO,      6400, 1000, 0 },
     { 0x009C, L"DeathAdder V2 X HyperSpeed",    0x1F, POLL_AUTO,     14000, 1000, C_W_DRY },
