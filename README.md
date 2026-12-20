@@ -2,6 +2,20 @@
 
 **Windows x64 · 公开正式版 v1.0.7** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperFirmwareTools/releases/tag/v1.17.00-r3c)
 
+![RazerConfig Preview](assets/preview.png)
+
+轻量、离线的 Windows x64 原生 Win32 雷蛇鼠标配置工具（零外部运行时依赖），内置中英文双语界面，采用简洁五页竞技布局（基础设置 / 高级传感器 / 按键 / 按键映射 / 帧同步）。**原厂固件开箱即用，无需刷机**；若设备刷有 `0B:86` livehook 固件（如 Viper V3 Pro v1.15.09/v1.16.00/v1.17.00、DeathAdder V3 v1.03.00 等），则自动开放实时传感器寄存器项；若检测到支持硬件帧同步（`0B:86` `op=0x10/0x11/0x12`，如 Viper V3 Pro `v1.17.00-r3c`），「帧同步」页自动解锁控制与实时遥测。
+
+An offline, lightweight native Win32 x64 configuration utility for Razer gaming mice (`VID 0x1532`) with bilingual EN/ZH UI and a clean 5-tab layout (Basic, Advanced Sensor, Buttons, Button Mapping, Frame Sync). **Works out of the box on stock firmware**; automatically enables live sensor register controls on `0B:86` livehook firmware and unlocks the **Frame Sync** tab (`op=0x10/0x11/0x12`) with live telemetry on compatible firmware such as Viper V3 Pro `v1.17.00-r3c`.
+
+> **当前回报率能力表**：[POLLING_AUDIT.md](POLLING_AUDIT.md)。[旧版测试记录](docs/UPDATE_REPORT.md) 仅供历史对照。
+
+> **独立非官方工具 · 风险自担提示 / Unofficial Independent Tool · Use at Your Own Risk**
+>
+> `RazerConfig` 为独立社区开源原生 Win32 HID 配置工具，**与 Razer Inc.（雷蛇）及任何硬件厂商无任何隶属、授权或背书关系**；名称中的“Razer”仅用于客观说明兼容的第三方硬件（`VID 0x1532`）。当前版本已加固协议与未知 PID 只读标灰保护，并启用 `-Wall -Wextra -Werror` 编译门禁，但**部分机型及功能尚未完成全量实机核验**——正式使用前请在本机运行 `.\build.ps1` 重新编译、备份原配置并完成实机核验。修改板载配置、传感器寄存器或搭配第三方 `0B:86` livehook/帧同步固件均存在配置异常、硬件/续航异常或违反赛事/反作弊规则的风险。**本软件按“现状”（AS IS）提供，不附带任何担保；使用前请阅读文末[《法律与免责声明》](#法律与免责声明--legal--liability-disclaimer)，一切风险由使用者自担。**
+>
+> `RazerConfig` is an independent, unofficial open-source Win32 HID utility **not affiliated with, authorized, sponsored, or endorsed by Razer Inc. or any hardware vendor**; "Razer" is used solely in a nominative sense to identify compatible `VID 0x1532` hardware. While protocol gating, `-Wall -Wextra -Werror` builds, and Read-Only mode for unknown PIDs are enforced, **not all models and firmware revisions have been validated on physical hardware**. Run `.\build.ps1` locally, back up existing settings, and verify on your own hardware before daily use. Modifying onboard settings, sensor registers, or pairing with third-party `0B:86` livehook/Frame Sync firmware carries risk of misconfiguration, hardware/battery anomalies, or anti-cheat/tournament non-compliance. **PROVIDED "AS IS" WITHOUT WARRANTY; READ THE FULL [LEGAL & LIABILITY DISCLAIMER](#法律与免责声明--legal--liability-disclaimer) BEFORE USE. YOU ASSUME ALL RISK.**
+
 ### v1.0.7 正式版更新（Tier-3 传感器原生白名单、00B3/00A4 权限收口与安全加固）
 
 **本版本在整合此前全部回报率与配置安全加固的基础上，新增 Tier-3 传感器白名单并收紧共享 8K 接收器默认 SPI 权限。** 普通设置原厂固件开箱即用，无需刷机；部分机型与实验性仅回报率路由尚未完成全量实体鼠标复测。请确认窗口标题含 **RazerConfig v1.0.7**。
@@ -26,20 +40,6 @@
 Stock settings do not require a firmware change. Frame Sync requires compatible hardware and firmware. It is experimental, off by default, and 8K is a separate opt-in. Tested offline, not on a physical mouse.
 
 帧同步开启、待恢复、故障锁存或写入结果未确认时，禁止直接修改、导入或随 DPI/回报率重放高级帧率预设。写入后回读失败、已识别设备返回不支持或遥测超时，不等于已经关闭。先刷新遥测，确认关闭且无待恢复或故障，才可改帧率。首次探测即明确不支持的机型不套用此互锁。未读到原厂帧率预设时，不从关闭态启动帧同步。关闭和清故障可能需要等到下一安全时隙，请以新遥测为准。
-
-> **独立非官方工具 · 风险自担提示 / Unofficial Independent Tool · Use at Your Own Risk**
->
-> `RazerConfig` 为独立社区开源原生 Win32 HID 配置工具，**与 Razer Inc.（雷蛇）及任何硬件厂商无任何隶属、授权或背书关系**；名称中的“Razer”仅用于客观说明兼容的第三方硬件（`VID 0x1532`）。当前版本已加固协议与未知 PID 只读标灰保护，并启用 `-Wall -Wextra -Werror` 编译门禁，但**部分机型及功能尚未完成全量实机核验**——正式使用前请在本机运行 `.\build.ps1` 重新编译、备份原配置并完成实机核验。修改板载配置、传感器寄存器或搭配第三方 `0B:86` livehook/帧同步固件均存在配置异常、硬件/续航异常或违反赛事/反作弊规则的风险。**本软件按“现状”（AS IS）提供，不附带任何担保；使用前请阅读文末[《法律与免责声明》](#法律与免责声明--legal--liability-disclaimer)，一切风险由使用者自担。**
->
-> `RazerConfig` is an independent, unofficial open-source Win32 HID utility **not affiliated with, authorized, sponsored, or endorsed by Razer Inc. or any hardware vendor**; "Razer" is used solely in a nominative sense to identify compatible `VID 0x1532` hardware. While protocol gating, `-Wall -Wextra -Werror` builds, and Read-Only mode for unknown PIDs are enforced, **not all models and firmware revisions have been validated on physical hardware**. Run `.\build.ps1` locally, back up existing settings, and verify on your own hardware before daily use. Modifying onboard settings, sensor registers, or pairing with third-party `0B:86` livehook/Frame Sync firmware carries risk of misconfiguration, hardware/battery anomalies, or anti-cheat/tournament non-compliance. **PROVIDED "AS IS" WITHOUT WARRANTY; READ THE FULL [LEGAL & LIABILITY DISCLAIMER](#法律与免责声明--legal--liability-disclaimer) BEFORE USE. YOU ASSUME ALL RISK.**
-
-![RazerConfig Preview](assets/preview.png)
-
-轻量、离线的 Windows x64 原生 Win32 雷蛇鼠标配置工具（零外部运行时依赖），内置中英文双语界面，采用简洁五页竞技布局（基础设置 / 高级传感器 / 按键 / 按键映射 / 帧同步）。**原厂固件开箱即用，无需刷机**；若设备刷有 `0B:86` livehook 固件（如 Viper V3 Pro v1.15.09/v1.16.00/v1.17.00、DeathAdder V3 v1.03.00 等），则自动开放实时传感器寄存器项；若检测到支持硬件帧同步（`0B:86` `op=0x10/0x11/0x12`，如 Viper V3 Pro `v1.17.00-r3c`），「帧同步」页自动解锁控制与实时遥测。
-
-An offline, lightweight native Win32 x64 configuration utility for Razer gaming mice (`VID 0x1532`) with bilingual EN/ZH UI and a clean 5-tab layout (Basic, Advanced Sensor, Buttons, Button Mapping, Frame Sync). **Works out of the box on stock firmware**; automatically enables live sensor register controls on `0B:86` livehook firmware and unlocks the **Frame Sync** tab (`op=0x10/0x11/0x12`) with live telemetry on compatible firmware such as Viper V3 Pro `v1.17.00-r3c`.
-
-> **当前回报率能力表**：[POLLING_AUDIT.md](POLLING_AUDIT.md)。[旧版测试记录](UPDATE_REPORT.md) 仅供历史对照。
 
 ## 支持特性 / Capabilities
 
@@ -185,7 +185,6 @@ This project is licensed under the [MIT License](LICENSE). TO THE MAXIMUM EXTENT
 
 This project respects third-party intellectual property and trademark rights. If any rights holder believes any name, code, or documentation in this repository infringes their rights, please contact the maintainer via GitHub Issues or public profile contact details with specific identification and supporting basis for prompt, good-faith review and remediation or removal.
 
-<!-- BILINGUAL_GUIDE_LINK -->
 ## 中英使用说明与功能详解 / Bilingual Usage & Feature Guide
 
 - 完整功能开/关对比、专业术语说明、大白话解读及中英使用步骤，请查看：[USAGE_AND_FEATURES_ZH_EN.md](./USAGE_AND_FEATURES_ZH_EN.md)

@@ -1,5 +1,5 @@
 # RazerConfig 雷蛇全系纯 C 轻量驱动
-# RazerConfig — Lightweight Pure-C Win32 Driver for Razer Mice
+> RazerConfig — Lightweight Pure-C Win32 Driver for Razer Mice
 
 ## 1. 仓库定位与硬件范围 / Overview & Hardware Scope
 
