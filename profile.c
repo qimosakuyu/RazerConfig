@@ -1,4 +1,4 @@
-/* Portable text profile. Only settings with a verified representation are saved. */
+﻿/* Portable text profile. Only settings with a verified representation are saved. */
 static void reconcileSavedDraftAfterImport(void);
 typedef struct {
     DWORD size; HWND owner; HINSTANCE instance; LPCWSTR filter; LPWSTR custom;
@@ -48,7 +48,7 @@ static int selectValue(int k, int v, int display) {
     if (k == 10) {
         int lift = v >> 8, land = v & 255;
         if (lift < 2 || lift > 26 || land < 1 || land >= lift) return 0;
-        if (display) { integerText(210, lift); integerText(211, land); }
+        if (display) { setLodPairUI(lift, land); }
         return 1;
     }
     if (k == 2 && (v < 0 || v >= FPS_PRESET_COUNT)) return 0;
@@ -219,31 +219,39 @@ static int exportProfileToFile(const wchar_t *path) {
 
     expCount = state.stagesOK ? snap.desiredTable[2] : 0;
     expActive = state.stagesOK ? snap.desiredTable[1] : 0;
-    pos += _snprintf(buf + pos, sizeof(buf) - pos, "RazerProfile 2\nStages %d %d\n", expCount, expActive);
-    if (pos <= 0 || pos >= (int)sizeof(buf)) return 0;
+    {
+        int n = _snprintf(buf + pos, sizeof(buf) - (size_t)pos, "RazerProfile 2\nStages %d %d\n", expCount, expActive);
+        if (n < 0 || n >= (int)(sizeof(buf) - (size_t)pos)) return 0;
+        pos += n;
+    }
     if (state.stagesOK) {
         for (i = 0; i < expCount; i++) {
-            pos += _snprintf(buf + pos, sizeof(buf) - pos, "%d %d\n",
-                             stageValue(snap.desiredTable, i, 0), stageValue(snap.desiredTable, i, 1));
-            if (pos <= 0 || pos >= (int)sizeof(buf)) return 0;
+            int n = _snprintf(buf + pos, sizeof(buf) - (size_t)pos, "%d %d\n",
+                              stageValue(snap.desiredTable, i, 0), stageValue(snap.desiredTable, i, 1));
+            if (n < 0 || n >= (int)(sizeof(buf) - (size_t)pos)) return 0;
+            pos += n;
         }
     }
     for (i = 0; i < KEYS; i++) {
         if ((state.valid[i] || snap.changed[i]) && (i == 7 || state.value[i] >= 0 || snap.changed[i])) {
             int val = (i == 1 && marks[1]) ? choice(201) : snap.changed[i] ? snap.desired[i] : state.value[i];
+            int n;
             if (i == 10 && (!state.valid[1] || choice(201) != 3)) continue;
             expSeen[i] = 1;
             expVals[i] = val;
-            pos += _snprintf(buf + pos, sizeof(buf) - pos, "Setting %d %d\n", i, val);
-            if (pos <= 0 || pos >= (int)sizeof(buf)) return 0;
+            n = _snprintf(buf + pos, sizeof(buf) - (size_t)pos, "Setting %d %d\n", i, val);
+            if (n < 0 || n >= (int)(sizeof(buf) - (size_t)pos)) return 0;
+            pos += n;
         }
     }
     if (expSeen[1] && expVals[1] == 3 && !expSeen[10]) return -2;
     for (i = 0; i < 4; i++) {
+        int n;
         if (!state.threshOK[i]) continue;
         expThSeen[i] = 1; expThVals[i] = pendingThresh[i];
-        pos += _snprintf(buf + pos, sizeof(buf) - pos, "CurveThreshold %d %d\n", i, expThVals[i]);
-        if (pos <= 0 || pos >= (int)sizeof(buf)) return 0;
+        n = _snprintf(buf + pos, sizeof(buf) - (size_t)pos, "CurveThreshold %d %d\n", i, expThVals[i]);
+        if (n < 0 || n >= (int)(sizeof(buf) - (size_t)pos)) return 0;
+        pos += n;
     }
     if (state.customCurveOK) {
         static const char hexDigits[] = "0123456789ABCDEF";
@@ -391,8 +399,9 @@ static int importProfileFromFile(const wchar_t *path, int *outSkippedHook, int *
                          !((seen[1] && values[1] == 3) || (!seen[1] && state.value[1] == 3))))) {
             seen[i] = 0; skippedOpt = 1; continue;
         }
-        if (i == 1 && values[1] == 3 && !state.hasAsymLod) {
-            seen[1] = 0; seen[10] = 0; skippedOpt = 1; continue;
+        if ((i == 1 && values[1] == 3 && !state.hasAsymLod) || (i == 10 && !state.hasAsymLod)) {
+            if (i == 1) seen[1] = 0;
+            seen[10] = 0; skippedOpt = 1; continue;
         }
         if (state.valid[i] && (i == 7 || values[i] >= 0) && values[i] == state.value[i]) continue;
         if (!selectValue(i, values[i], 0)) {

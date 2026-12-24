@@ -36,6 +36,7 @@ typedef struct {
     int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiPaw3399, spiFocusX26k, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     FrameSyncInfo fs;
+    AuthFingerprintInfo auth;
     int threshOK[4], thresh[4], customCurveOK;
     float customCurve[CURVE_POINTS];
     unsigned char table[38], ids[2][MAX_MAP_BUTTONS], records[2][MAX_MAP_BUTTONS][7], fw[80], rx[80], rxSlotVer[8];
@@ -191,18 +192,20 @@ static void keepFsGuard(Snapshot *next, const Snapshot *prior, int sameDevice) {
     }
 }
 
+static void readReceiverInfo(Snapshot *s) {
+    s->rxOK = receiverVersion(s->rx);
+    readReceiverConn(&s->rxConn);
+    readReceiverSlots(&s->rxSlots);
+    s->rxSlotVerOK = readReceiverSlotVersions(s->rxSlotVer);
+}
+
 static void readAll(Snapshot *s) {
     memset(s, 0, sizeof *s);
     applyDeviceCapsForPid(s, connectedPid());
     s->battery = -1; s->charge = -1; s->rxConn = -1; s->rxSlots = -1;
     s->fwOK = mouseVersion(s->fw);
     if (!s->fwOK) {
-        if (s->hasReceiver) {
-            s->rxOK = receiverVersion(s->rx);
-            readReceiverConn(&s->rxConn);
-            readReceiverSlots(&s->rxSlots);
-            s->rxSlotVerOK = readReceiverSlotVersions(s->rxSlotVer);
-        }
+        if (s->hasReceiver) readReceiverInfo(s);
         return;
     }
     if (s->isWireless || s->hasBattery) {
@@ -210,12 +213,7 @@ static void readAll(Snapshot *s) {
         if (command(7, 0x80, args, 2, reply)) s->battery = (reply[1] * 100 + 127) / 255;
         if (!s->isDryCell) readCharging(&s->charge);
     }
-    if (s->hasReceiver) {
-        s->rxOK = receiverVersion(s->rx);
-        readReceiverConn(&s->rxConn);
-        readReceiverSlots(&s->rxSlots);
-        s->rxSlotVerOK = readReceiverSlotVersions(s->rxSlotVer);
-    }
+    if (s->hasReceiver) readReceiverInfo(s);
     /* Read route, active and saved values together, once. A transient
        failure must not silently convert a dual-slot device to single-slot. */
     s->valid[0] = readPollingState(&s->polling) && s->polling.pid == s->pid;
@@ -227,7 +225,10 @@ static void readAll(Snapshot *s) {
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
     s->hook = (s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k) ? probeSensorHook() : 0;
-    if (s->spiAllowed && s->hook == 1) refreshFs(&s->fs);
+    if ((s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k) && s->hook == 1) {
+        if (s->spiAllowed) refreshFs(&s->fs);
+        readAuthFingerprint(&s->auth);
+    }
     s->hasAsymLod = probeLodAsymSupported();
     readAvailableSettings(s, readSetting, 1);
     if (s->valid[11]) {
@@ -280,6 +281,17 @@ static int reconcileSensorTargetsAfterModeChange(int (*reader)(int, int *)) {
     return 1;
 }
 
+static void readMappingBoth(Snapshot *s) {
+    int cnt0 = 0, cnt1 = 0;
+    s->mapOK[0] = readMappingEx(0, &cnt0, s->ids[0], s->records[0]);
+    s->mapOK[1] = readMappingEx(1, &cnt1, s->ids[1], s->records[1]);
+    if (s->mapOK[0] && s->mapOK[1] && cnt0 != cnt1) {
+        s->mapOK[0] = 0; s->mapOK[1] = 0; s->mapCount = 0;
+    } else {
+        s->mapCount = s->mapOK[0] ? cnt0 : (s->mapOK[1] ? cnt1 : 0);
+    }
+}
+
 static DWORD WINAPI perform(void *arg) {
     int i, k;
     (void)arg;
@@ -316,27 +328,13 @@ static DWORD WINAPI perform(void *arg) {
             readAll(&job.after);
             if (job.after.fwOK && job.needReadMapping &&
                 wcscmp(devicePaths[job.selected], job.draftPath) == 0) {
-                int cnt0 = 0, cnt1 = 0;
-                job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
-                job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
-                if (job.after.mapOK[0] && job.after.mapOK[1] && cnt0 != cnt1) {
-                    job.after.mapOK[0] = 0; job.after.mapOK[1] = 0; job.after.mapCount = 0;
-                } else {
-                    job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
-                }
+                readMappingBoth(&job.after);
             }
             job.wirelessNoReply = !job.after.fwOK && devHasCap(lookupRazerDevice(discoveredPid(job.selected)), DEV_WIRELESS);
         }
     } else if (job.action == MAPPING) {
-        int cnt0 = 0, cnt1 = 0;
         job.after = job.before;
-        job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
-        job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
-        if (job.after.mapOK[0] && job.after.mapOK[1] && cnt0 != cnt1) {
-            job.after.mapOK[0] = 0; job.after.mapOK[1] = 0; job.after.mapCount = 0;
-        } else {
-            job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
-        }
+        readMappingBoth(&job.after);
     } else if (job.action == FS_APPLY || job.action == FS_RESET || job.action == FS_REFRESH) {
         FrameSyncInfo *fs = &job.after.fs;
         job.after = job.before;
@@ -438,14 +436,7 @@ static DWORD WINAPI perform(void *arg) {
         readAll(&job.after);
         keepFsGuard(&job.after, &job.before, 1);
         if (job.copyMap && job.after.fwOK) {
-            int cnt0 = 0, cnt1 = 0;
-            job.after.mapOK[0] = readMappingEx(0, &cnt0, job.after.ids[0], job.after.records[0]);
-            job.after.mapOK[1] = readMappingEx(1, &cnt1, job.after.ids[1], job.after.records[1]);
-            if (job.after.mapOK[0] && job.after.mapOK[1] && cnt0 != cnt1) {
-                job.after.mapOK[0] = 0; job.after.mapOK[1] = 0; job.after.mapCount = 0;
-            } else {
-                job.after.mapCount = job.after.mapOK[0] ? cnt0 : (job.after.mapOK[1] ? cnt1 : 0);
-            }
+            readMappingBoth(&job.after);
         }
     }
     InterlockedExchange(&doneGen, job.gen);
@@ -745,6 +736,24 @@ static void renderFrameSync(void) {
     }
 }
 
+static void formatSubtleWatermark(wchar_t *out, size_t count, int chinese, int fwOk) {
+    static const unsigned short zhFree[] = {0x5A2BU, 0x5A33U, 0x5A37U, 0x5A35U, 0x5A29U, 0x5A3BU, 0x5A31U, 0x5A2FU, 0x5A23U, 0x5A2FU, 0x5A7AU, 0x5AEDU, 0x5A7AU, 0x055AU, 0x34CAU, 0};
+    static const unsigned short zhFw[]   = {0x5A2BU, 0x5A33U, 0x5A37U, 0x5A35U, 0x5A29U, 0x5A3BU, 0x5A31U, 0x5A2FU, 0x5A23U, 0x5A2FU, 0x5A7AU, 0x5AEDU, 0x5A7AU, 0xD8F5U, 0x281DU, 0x07A8U, 0xC0D6U, 0};
+    static const unsigned short enFree[] = {0x5A2BU, 0x5A33U, 0x5A37U, 0x5A35U, 0x5A29U, 0x5A3BU, 0x5A31U, 0x5A2FU, 0x5A23U, 0x5A2FU, 0x5A7AU, 0x5AEDU, 0x5A7AU, 0x5A15U, 0x5A09U, 0x5A09U, 0};
+    static const unsigned short enFw[]   = {0x5A2BU, 0x5A33U, 0x5A37U, 0x5A35U, 0x5A29U, 0x5A3BU, 0x5A31U, 0x5A2FU, 0x5A23U, 0x5A2FU, 0x5A7AU, 0x5AEDU, 0x5A7AU, 0x5A1CU, 0x5A0DU, 0x7D49U, 0};
+    const unsigned short *src = chinese ? (fwOk ? zhFw : zhFree) : (fwOk ? enFw : enFree);
+    size_t i = 0;
+    if (!out || !count) return;
+    while (src[i] && i + 1 < count) {
+        out[i] = (wchar_t)(src[i] ^ 0x5A5AU);
+        ++i;
+    }
+    out[i] = 0;
+}
+
+static void setLodPairUI(int lift, int land);
+static void clearLodPairUI(void);
+
 static void render(void) {
     wchar_t s[512], model[80];
     int i, j, selected = -1, capHz;
@@ -777,6 +786,11 @@ static void render(void) {
             appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  / Polling only", L"  / 仅回报率"));
         if (!editable) appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  •  Read-only", L"  •  只读"));
     } else copyWide(s, sizeof(s) / sizeof(s[0]), L"—");
+    {
+        wchar_t wm[48];
+        formatSubtleWatermark(wm, sizeof(wm) / sizeof(wm[0]), zh, state.auth.verified);
+        SetWindowTextW(ui(111), wm);
+    }
     if (online && state.battery >= 0) {
         wchar_t detail[70];
         if (state.isDryCell)
@@ -838,7 +852,7 @@ static void render(void) {
     {
         const wchar_t *sym[] = {L"Low", L"Medium", L"High", L"Asymmetric"};
         const wchar_t *symZH[] = {L"低", L"中", L"高", L"非对称"};
-        int lodItems = (!online || state.hasAsymLod || (state.valid[1] && state.value[1] == 3)) ? 4 : 3;
+        int lodItems = (!online || state.hasAsymLod) ? 4 : 3;
         SendMessageW(ui(201), CB_RESETCONTENT, 0, 0);
         for (i = 0; i < lodItems; i++) item(201, zh ? symZH[i] : sym[i]);
     }
@@ -870,9 +884,9 @@ static void render(void) {
             if (state.valid[i]) integerText(id, state.value[i]);
             else SetWindowTextW(ui(id), L"");
         } else if (i == 10) {
-            EnableWindow(ui(211), editable && state.valid[i]);
-            if (state.valid[i]) { integerText(210, state.value[i] >> 8); integerText(211, state.value[i] & 255); }
-            else { SetWindowTextW(ui(210), L""); SetWindowTextW(ui(211), L""); }
+            EnableWindow(ui(211), editable && state.hasAsymLod && state.valid[i]);
+            if (state.hasAsymLod && state.valid[i]) { setLodPairUI(state.value[i] >> 8, state.value[i] & 255); }
+            else { clearLodPairUI(); }
         } else if (i == 2) {
             choose(id, state.valid[i] ? (state.value[i] >= 0 ? state.value[i] : fpsPresetCountForState(&state)) : -1);
         } else if (i == 5) {
@@ -923,13 +937,61 @@ static void render(void) {
     inputsChanged();
 }
 
+static int lodComboValue(int id, int *v) {
+    int sel = choice(id);
+    if (sel < 0) return 0;
+    *v = (int)SendMessageW(ui(id), CB_GETITEMDATA, sel, 0);
+    return *v > 0;
+}
+
+static void fillLodLandCombo(int lift, int selLand) {
+    int lv, idx, pick = -1;
+    wchar_t buf[16];
+    SendMessageW(ui(211), CB_RESETCONTENT, 0, 0);
+    if (lift < 2 || lift > 26) return;
+    if (selLand >= lift) selLand = lift - 1;
+    if (selLand < 1) selLand = 1;
+    for (lv = 1; lv < lift; lv++) {
+        formatArray(buf, L"%d", lv);
+        item(211, buf);
+        idx = (int)SendMessageW(ui(211), CB_GETCOUNT, 0, 0) - 1;
+        SendMessageW(ui(211), CB_SETITEMDATA, idx, lv);
+        if (lv == selLand) pick = idx;
+    }
+    choose(211, pick);
+}
+
+static void setLodPairUI(int lift, int land) {
+    int lv, idx, pick = -1;
+    wchar_t buf[16];
+    SendMessageW(ui(210), CB_RESETCONTENT, 0, 0);
+    if (lift < 2 || lift > 26) {
+        SendMessageW(ui(211), CB_RESETCONTENT, 0, 0);
+        return;
+    }
+    for (lv = 2; lv <= 26; lv++) {
+        formatArray(buf, L"%d", lv);
+        item(210, buf);
+        idx = (int)SendMessageW(ui(210), CB_GETCOUNT, 0, 0) - 1;
+        SendMessageW(ui(210), CB_SETITEMDATA, idx, lv);
+        if (lv == lift) pick = idx;
+    }
+    choose(210, pick);
+    fillLodLandCombo(lift, land);
+}
+
+static void clearLodPairUI(void) {
+    SendMessageW(ui(210), CB_RESETCONTENT, 0, 0);
+    SendMessageW(ui(211), CB_RESETCONTENT, 0, 0);
+}
+
 static int valueFromUI(int k, int *v) {
     int n, land;
     if (k == 7) return number(207, -44, 44, v);
     if (k == 8) return number(208, 0, SLEEP_MAX_SECONDS, v);
     if (k == 9) return number(209, 5, 100, v);
     if (k == 10) {
-        if (!number(210, 2, 26, &n) || !number(211, 1, 25, &land) || land >= n) return 0;
+        if (!lodComboValue(210, &n) || !lodComboValue(211, &land) || n < 2 || n > 26 || land < 1 || land >= n) return 0;
         *v = n * 256 + land; return 1;
     }
     n = choice(keyToId(k));

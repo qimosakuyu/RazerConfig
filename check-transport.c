@@ -1,4 +1,4 @@
-﻿/* Compile with devices.c. Its in-memory feature-report peer never opens
+/* Compile with devices.c. Its in-memory feature-report peer never opens
    a device, loads hid.dll, or calls SetupAPI. */
 #include "transport.c"
 #include <stdio.h>
@@ -433,6 +433,11 @@ int main(void) {
 
         activeTx = MOUSE_TX;
     }
-    printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
+        /* L3 T7: op=0x1F */
+    { unsigned short ok[3]={0x00C1,0x0091,0x00C5}, no[5]={0x00FF,0x00E5,0x00E6,0x00B3,0x00A4}; BYTE q[17]={0x1F},b16[16]={0x1F},b4[4]={0x1F}; int j;
+      for(j=0;j<3;j++){activePid=ok[j];activeDev=lookupRazerDevice(activePid);packets=0;reply=0;CHECK(commandStatus(11,0x86,q,17,out,&st)&&packets==1&&st==2&&out[0]==0xaa);packets=0;reply=0;CHECK(!commandStatus(11,0x86,b16,16,out,&st)&&packets==0);CHECK(!commandStatus(11,0x86,b4,4,out,&st)&&packets==0);packets=0;reply=2;CHECK(!commandStatus(11,0x86,q,17,out,&st)&&packets==1&&st==5);packets=0;reply=21;CHECK(!commandStatus(11,0x86,q,17,out,&st)&&packets==1&&st==-2);}
+      for(j=0;j<5;j++){activePid=no[j];activeDev=lookupRazerDevice(activePid);packets=0;reply=0;CHECK(!commandStatus(11,0x86,q,17,out,&st)&&packets==0&&st==5);}
+      activePid=0x00C1;activeDev=lookupRazerDevice(activePid); }
+printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
     return 0;
 }

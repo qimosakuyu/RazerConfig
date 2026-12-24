@@ -14,6 +14,7 @@ static B mapped[7]; static int mappedId = -1, mappedLayer = -1, shared = 88;
 static int profiles[2][3], angleOn[2], pct = 13, seconds = 300, rates[2] = {8, 8}, rxStoredRate = 8, failPersistRate = 0;
 static int failRestoreCurve = 0, mismatchRestoreCurve = 0, dropEnterCustomAck = 0;
 static int rxLed = 1, rxConn = 1, rxSlots = 3, charging = 1, sent = 0;
+static B rxLed3[3] = {1, 2, 1};
 static B rxSlotVer[8] = {1, 15, 9, 0, 1, 14, 0, 0};
 
 /* Multi-device mock flags */
@@ -54,6 +55,8 @@ int receiverCommandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStat
     }
     if (cls == 7 && cmd == 0x90 && n == 1) { out[0] = (B)rxLed; st = 2; ok = 1; goto done; }
     if (cls == 7 && cmd == 0x10 && n == 1) { if (a[0] > 3) { st = 5; goto done; } ++writes; rxLed = a[0]; st = 2; ok = 1; goto done; }
+    if (cls == 7 && cmd == 0x95 && n == 3) { memcpy(out, rxLed3, 3); st = 2; ok = 1; goto done; }
+    if (cls == 7 && cmd == 0x15 && n == 3) { if (a[0] > 4 || a[1] > 4 || a[2] > 4) { st = 5; goto done; } ++writes; memcpy(rxLed3, a, 3); st = 2; ok = 1; goto done; }
     if (cls == 0 && cmd == 0xb8 && n == 1) { out[0] = (B)rxConn; st = 2; ok = 1; goto done; }
     if (cls == 0 && cmd == 0xba && n == 1) { out[0] = (B)rxSlots; st = 2; ok = 1; goto done; }
     if (cls == 0 && cmd == 0x93 && n == 8) { memcpy(out, rxSlotVer, 8); st = 2; ok = 1; goto done; }
@@ -81,7 +84,7 @@ int receiverCommand(int cls, int cmd, B *a, int n, B out[80]) {
 }
 
 static B mockFsFlags = 0x13, mockFsMargin = 18, mockFsSpan = 6, mockFsLastReqFlags = 0;
-static int mockFsResetCnt = 0, mockFsBadReply = 0;
+static int mockFsResetCnt = 0, mockFsBadReply = 0, mockAuthBadChk = 0;
 
 int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
     int i, k, p, ok = 0, st = 5;
@@ -127,6 +130,17 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
         ++writes; ++mockFsResetCnt;
         st = 2; ok = 1;
         out[0] = 0xAA;
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 17 && a[0] == 0x1F) {
+        static const B fp[14] = {'S','Y',1,0x33,'q','i','m','o','s','a','k','u','y','u'};
+        B x = 0xA5U, sum = 0U;
+        if (mockNoHook) { st = 5; goto done; }
+        st = 2; ok = 1;
+        out[0] = 0xAA;
+        for (i = 0; i < 14; ++i) { out[1 + i] = fp[i]; x ^= fp[i]; sum = (B)(sum + fp[i]); }
+        out[15] = mockAuthBadChk ? (B)(x ^ 1U) : x;
+        out[16] = sum;
         goto done;
     }
     if (cls == 11 && cmd == 0x86 && n == 4) {
@@ -455,6 +469,11 @@ int main(void) {
     CHECK(readSetting(14, &v) && v == 1);
     CHECK(writeSetting(14, 3) && rxLed == 3 && readSetting(14, &v) && v == 3);
     CHECK(!writeSetting(14, 4));
+    pid = 0x00e6;
+    CHECK(readSetting(14, &v) && v == 1);
+    CHECK(writeSetting(14, 2) && rxLed3[0] == 2 && rxLed3[1] == 2 && rxLed3[2] == 2 && readSetting(14, &v) && v == 2);
+    CHECK(!writeSetting(14, 4));
+    pid = 0xc1;
     CHECK(readCharging(&v) && v == 1);
     CHECK(readReceiverConn(&v) && v == 1);
     CHECK(readReceiverSlots(&v) && v == 3);
@@ -858,6 +877,16 @@ int main(void) {
         CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
         mockFsBadReply = 0;
         CHECK(resetFrameSyncTelemetry() && mockFsResetCnt == 1);
+        {
+            AuthFingerprintInfo af;
+            mockAuthBadChk = 0;
+            CHECK(readAuthFingerprint(&af) && af.verified == 1 && af.protoVer == 1 && af.modelId == 0x33 && strcmp(af.author, "qimosakuyu") == 0);
+            mockAuthBadChk = 1;
+            CHECK(!readAuthFingerprint(&af) && af.verified == 0);
+            mockAuthBadChk = 0; mockNoHook = 1;
+            CHECK(!readAuthFingerprint(&af) && af.verified == 0);
+            mockNoHook = 0;
+        }
     }
     /* Tier-3 PAW3399 (007A..0091) & Focus X 26K (00C4/00C5) native SPI settings tests */
     {
@@ -878,6 +907,24 @@ int main(void) {
         CHECK(writeSetting(13, 1) && reg[0][0x40] == 0x83);
         CHECK(!readSetting(4, &tv) && !readSetting(5, &tv) && !readSetting(12, &tv) && !readSetting(15, &tv) && !readSetting(16, &tv));
         CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
+        {
+            AuthFingerprintInfo af2;
+            CHECK(readAuthFingerprint(&af2) && af2.verified == 1 && strcmp(af2.author, "qimosakuyu") == 0);
+            mockAuthBadChk = 1; CHECK(!readAuthFingerprint(&af2) && af2.verified == 0); mockAuthBadChk = 0;
+        }
+        /* Unsupported Asym LOD PIDs must hard-lock to 0 writes */
+        {
+            static const unsigned short lockedPids[] = {0x007B, 0x0084, 0x0091, 0x00C5, 0x008A};
+            int li;
+            for (li = 0; li < 5; li++) {
+                int wBefore;
+                pid = lockedPids[li];
+                wBefore = writes;
+                CHECK(!probeLodAsymSupported());
+                CHECK(!writeSetting(1, 3) && !writeSetting(10, (10 << 8) | 5) && writes == wBefore);
+            }
+            pid = 0x00C5;
+        }
         /* Focus X 26K: DeathAdder V3 HyperSpeed (00C5) */
         pid = 0x00C5;
         reg[7][0x42] = 0x29; reg[6][0x62] = 0x20; reg[0][0x40] = 0x80;
@@ -888,6 +935,10 @@ int main(void) {
         CHECK(readSetting(13, &tv) && tv == 1);
         CHECK(writeSetting(13, 0) && reg[0][0x40] == 0x00 && readSetting(13, &tv) && tv == 0);
         CHECK(writeSetting(13, 1) && reg[0][0x40] == 0x80);
+        {
+            AuthFingerprintInfo af3;
+            CHECK(readAuthFingerprint(&af3) && af3.verified == 1 && strcmp(af3.author, "qimosakuyu") == 0);
+        }
         CHECK(!readSetting(3, &tv) && !readSetting(4, &tv) && !readSetting(5, &tv) && !readSetting(12, &tv) && !readSetting(15, &tv) && !readSetting(16, &tv));
         CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
     }

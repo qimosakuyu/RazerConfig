@@ -1,4 +1,4 @@
-﻿/* Win32 HID feature transport for Razer gaming mice (VID 0x1532). */
+/* Win32 HID feature transport for Razer gaming mice (VID 0x1532). */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <string.h>
@@ -251,7 +251,7 @@ static int minReplyLen(int cls, int cmd, int reqLen) {
     if (cls == 0x00 && cmd == 0x87) return 4;
     if (cls == 0x00 && cmd == 0x93) return 8;
     if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
-    if (cls == 0x0b && cmd == 0x86) return reqLen == 25 ? 25 : (reqLen == 6 ? 5 : 4);
+    if (cls == 0x0b && cmd == 0x86) return reqLen == 25 ? 25 : (reqLen == 17 ? 17 : (reqLen == 6 ? 5 : 4));
     if (cls == 0x0b && cmd == 0x8b) return 4;
     if (cls == 0x0b && cmd == 0x85) return 5;
     if (cls == 0x04 && cmd == 0x85) return 5;
@@ -260,7 +260,9 @@ static int minReplyLen(int cls, int cmd, int reqLen) {
     if (cls == 0x02 && cmd == 0x8c) return 10;
     if (cls == 0x0b && cmd == 0x92) return 3;
     if (cls == 0x0b && cmd == 0x93) return 5;
-    if (cls == 0x07 && (cmd == 0x83 || cmd == 0x84)) return 2;
+    if (cls == 0x07 && (cmd == 0x80 || cmd == 0x83 || cmd == 0x84)) return 2;
+    if (cls == 0x0b && (cmd == 0x90 || cmd == 0x91)) return 2;
+    if (cls == 0x0b && cmd == 0x94) return 3;
     return reqLen > 0 ? 1 : 0;
 }
 
@@ -301,7 +303,9 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
             if (replyStatus) *replyStatus = 5;
             return 0;
         }
-        if (!fullSpi) {
+        if (len == 17 && t[9] == 0x1F) {
+            readOnly = 1;
+        } else if (!fullSpi) {
             int allowedReg = 0;
             if (len == 4 && (t[9] == 1 || t[9] == 2)) {
                 if (paw3399Spi) {
@@ -380,7 +384,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                     if (replyStatus) *replyStatus = ST_IO_ERROR;
                     return 0;
                 }
-                if (r[6] < (BYTE)minReplyLen(cls, cmd, len)) {
+                if (r[6] < (BYTE)minReplyLen(cls, cmd, len) || (cls == 0x0b && cmd == 0x85 && r[6] == 5 && r[11] == 4 && r[12] <= r[13])) {
                     if (replyStatus) *replyStatus = ST_SHORT_REPLY;
                     return 0;
                 }
@@ -413,13 +417,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
         }
         if (!matched && replyStatus) *replyStatus = ST_IO_ERROR;
         /* Standard Razer BUSY (status 1) on wireless/HyperPolling dongles requires re-sending SetFeature. */
-        if (matched && r[1] == 1) {
-            if (r[6] > ARG_BYTES) {
-                if (replyStatus) *replyStatus = ST_IO_ERROR;
-                return 0;
-            }
-            if (!(cls == 0x0b && cmd == 0x86)) busyReply = 1;
-        }
+        if (matched && r[1] == 1 && !(cls == 0x0b && cmd == 0x86)) busyReply = 1;
         /* For writes, ONLY retry when this exact attempt returned explicit BUSY
            (proving the write did not execute). Any timeout/unknown stops immediately. */
         if (dockBound) break; /* Do not resend to a potentially different peer. */
