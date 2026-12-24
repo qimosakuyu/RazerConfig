@@ -85,6 +85,8 @@ static LONG guardState;
 static HANDLE active = INVALID_HANDLE_VALUE;
 static int activePid, activeTx = MOUSE_TX, activeMouseOnlineFlag, lastStatus = ST_IO_ERROR, deviceCount;
 static const RazerDeviceInfo *activeDev;
+static int proxySpiVerifiedPid = 0;
+static int proxyProbeInFlight = 0;
 
 /* Opt-in, process-lifetime diagnostic. No serials, paths, cursor/button data
    or other configuration requests. No extra device commands. */
@@ -251,6 +253,7 @@ static int minReplyLen(int cls, int cmd, int reqLen) {
     if (cls == 0x00 && cmd == 0x87) return 4;
     if (cls == 0x00 && cmd == 0x93) return 8;
     if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
+    if (cls == 0x00 && (cmd == 0x05 || cmd == 0x40)) return 0;
     if (cls == 0x0b && cmd == 0x86) return reqLen == 25 ? 25 : (reqLen == 17 ? 17 : (reqLen == 6 ? 5 : 4));
     if (cls == 0x0b && cmd == 0x8b) return 4;
     if (cls == 0x0b && cmd == 0x85) return 5;
@@ -274,8 +277,10 @@ static int matches(const BYTE *r, const BYTE *t) {
 /* Restricted models get only the polling payloads for their connection.
    Validate the transport packet independently of the UI / settings checks. */
 static int rateOnlyPacket(int pid, int cmd, int len, const BYTE *args) {
-    int code = args[1];
-    if (cmd != 0x40 || len != 2 || !code || code > 64 || (code & (code-1))) return 0;
+    int code;
+    if (cmd != 0x40 || len != 2 || !args) return 0;
+    code = args[1];
+    if (!code || code > 64 || (code & (code-1))) return 0;
     if (args[0] != 0 && !(pid == 0x00E3 && args[0] == 1)) return 0;
     switch (pid) {
     case 0x00E2: case 0x00E3: case 0x00F1: return 1;
@@ -296,14 +301,19 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
     readOnly = (cmd & 0x80) != 0;
     if (cls == 0x0b && cmd == 0x86) {
         const RazerDeviceInfo *spiDev = findKnownRazerDevice(activePid);
-        int fullSpi = devHasCap(spiDev, DEV_SPI_ALLOW);
+        int fullSpi = devHasCap(spiDev, DEV_SPI_ALLOW) ||
+                      (activePid != 0 && devHasCap(spiDev, DEV_RX_POLLING_PROXY) && proxySpiVerifiedPid == activePid);
+        int proxyProbe = proxyProbeInFlight && devHasCap(spiDev, DEV_RX_POLLING_PROXY) &&
+                         len == 4 && t[9] == 2 && t[10] == 13 && t[11] == 0x48;
         int paw3399Spi = devHasCap(spiDev, DEV_SPI_PAW3399);
         int focusXSpi = devHasCap(spiDev, DEV_SPI_FOCUSX26K);
-        if (!spiDev || (!fullSpi && !paw3399Spi && !focusXSpi)) {
+        if (!spiDev || (!fullSpi && !proxyProbe && !paw3399Spi && !focusXSpi)) {
             if (replyStatus) *replyStatus = 5;
             return 0;
         }
-        if (len == 17 && t[9] == 0x1F) {
+        if (proxyProbe) {
+            readOnly = 1;
+        } else if (len == 17 && t[9] == 0x1F) {
             readOnly = 1;
         } else if (!fullSpi) {
             int allowedReg = 0;
@@ -352,22 +362,27 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
     t[2] = (BYTE)txid; t[6] = (BYTE)len; t[7] = (BYTE)cls; t[8] = (BYTE)cmd;
     t[89] = packetXor(t);
     for (attempt = 0; attempt < 3; ++attempt) {
-        int busyReply = 0;
+        int busyReply = 0, sawBusy = 0, lastMatched = 0, lastStatus = ST_IO_ERROR;
+        int maxPolls = devHasCap(activeDev, DEV_WIRELESS) ? 8 : 5;
         if (replyStatus) *replyStatus = ST_IO_ERROR;
         if (!api.set(h, t, REPORT_BYTES)) {
             if (replyStatus) *replyStatus = ST_IO_ERROR;
             return 0;
         }
-        Sleep(attempt ? 65 : 30);
+        Sleep(devHasCap(activeDev, DEV_WIRELESS) ? (attempt ? 80 : 50) : (attempt ? 65 : 30));
         matched = 0;
-        for (poll = 0; poll < 5; ++poll) {
+        for (poll = 0; poll < maxPolls; ++poll) {
             memset(r, 0, sizeof(r));
             if (!api.get(h, r, REPORT_BYTES)) {
                 if (replyStatus) *replyStatus = ST_IO_ERROR;
                 return 0;
             }
             matched = matches(r, t);
-            if (matched && replyStatus) *replyStatus = r[1];
+            if (matched) {
+                lastMatched = 1;
+                lastStatus = r[1];
+                if (replyStatus) *replyStatus = r[1];
+            }
             if (matched && cls == 0x0b && cmd == 0x86 &&
                 r[1] == 3 && r[9] == 0xbb) {
                 /* Only treat 0B:86 0xBB as retryable BUSY when declared length is valid (4..80). */
@@ -376,6 +391,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                     return 0;
                 }
                 if (replyStatus) *replyStatus = 1;
+                lastStatus = 1;
                 busyReply = 1;
                 break;
             }
@@ -412,19 +428,20 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                 if (replyStatus) *replyStatus = ST_IO_ERROR;
                 return 0;
             }
-            if (matched && r[1] != 1) break;
-            Sleep(15);
+            if (matched && (r[1] == 0 || r[1] == 1)) sawBusy = 1;
+            /* Status 0 means firmware has not yet overwritten the echoed request frame. */
+            if (matched && r[1] != 0 && r[1] != 1) break;
+            if (poll + 1 < maxPolls) Sleep(15);
         }
-        if (!matched && replyStatus) *replyStatus = ST_IO_ERROR;
-        /* Standard Razer BUSY (status 1) on wireless/HyperPolling dongles requires re-sending SetFeature. */
-        if (matched && r[1] == 1 && !(cls == 0x0b && cmd == 0x86)) busyReply = 1;
+        if (!lastMatched && replyStatus) *replyStatus = ST_IO_ERROR;
+        /* Standard Razer BUSY (status 1) or in-flight status 0 on wireless/HyperPolling dongles requires re-sending SetFeature. */
+        if ((lastMatched ? (lastStatus == 1 || lastStatus == 0) : sawBusy) && !(cls == 0x0b && cmd == 0x86)) busyReply = 1;
         /* For writes, ONLY retry when this exact attempt returned explicit BUSY
            (proving the write did not execute). Any timeout/unknown stops immediately. */
         if (dockBound) break; /* Do not resend to a potentially different peer. */
         if (busyReply) continue;
         if (!readOnly) break;
-        if (matched && r[1] != 1 && r[1] != 4) break;
-        if (matched && r[1] == 1 && cls == 0x0b && cmd == 0x86) break;
+        if (lastMatched && lastStatus != 0 && lastStatus != 1 && lastStatus != 4) break;
     }
     return 0;
 }
@@ -614,13 +631,19 @@ done:
    BUSY (status 1), timeout (4), or malformed reply stay inconclusive (-1). */
 int probeSensorHook(void) {
     BYTE args[4] = {2, 13, 0x48, 0};
-    int status, ok, tx;
+    int status, ok, tx, isProxy;
+    const RazerDeviceInfo *dev;
     enterTransport();
-    if (devHasCap(findKnownRazerDevice(activePid), DEV_SPI_FOCUSX26K)) {
+    dev = findKnownRazerDevice(activePid);
+    isProxy = devHasCap(dev, DEV_RX_POLLING_PROXY);
+    if (devHasCap(dev, DEV_SPI_FOCUSX26K)) {
         args[1] = 0; args[2] = 0x40;
     }
     tx = activeTx ? activeTx : MOUSE_TX;
+    if (isProxy) proxyProbeInFlight = 1;
     ok = exchangeStatus(active, tx, 11, 0x86, args, 4, NULL, &status);
+    proxyProbeInFlight = 0;
+    if (isProxy) proxySpiVerifiedPid = ok ? activePid : 0;
     lastStatus = status;
     LeaveCriticalSection(&guard);
     if (ok) return 1;
@@ -663,6 +686,8 @@ static void closeActive(void) {
     activeTx = MOUSE_TX;
     activeMouseOnlineFlag = 0;
     activeDev = NULL;
+    proxySpiVerifiedPid = 0;
+    proxyProbeInFlight = 0;
     lastStatus = ST_IO_ERROR;
 }
 
@@ -717,6 +742,15 @@ int connectedPid(void) {
     pid = activePid;
     LeaveCriticalSection(&guard);
     return pid;
+}
+
+int proxySpiVerified(void) {
+    int ok;
+    enterTransport();
+    ok = activePid != 0 && proxySpiVerifiedPid == activePid &&
+         devHasCap(findKnownRazerDevice(activePid), DEV_RX_POLLING_PROXY);
+    LeaveCriticalSection(&guard);
+    return ok;
 }
 
 void disconnectDevice(void) {

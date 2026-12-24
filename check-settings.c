@@ -37,10 +37,16 @@ static int mockLodWroteZeroZero = 0;
 static int mockNoLodAsym = 0;       /* 1 = 0B:85 returns status 5 (symmetric-only LOD) */
 static int mockLodCalibUnsupported = 0; /* 1 = 0B:03 returns status 5 */
 static int mockLodBadHeader = 0;    /* 1 = 0B:8B/0B:85 returns wrong header out[1]=0 */
+static int mockLegacySetStatus = 2; /* 00:05 reply status: 2=ok, 4=timeout(applied), 5=unsupported, -1=io */
+static int mockLegacyDelay = 0;     /* stale 00:85 readbacks before new rate appears */
+static int mockLegacyOldRate = 1;   /* stale divisor returned while mockLegacyDelay > 0 */
+static int mockLegacyReads = 0;
 
 #define CHECK(x) do { ++sent; if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(2); } } while (0)
 
+static int mockProxySpiVerified = 0;
 int connectedPid(void) { return pid; }
+int proxySpiVerified(void) { return mockProxySpiVerified; }
 /* This legacy mock has no paired dock. Real transport path: check-pid-matrix.c. */
 int setDockRateForPeer(int expected, int code) { (void)expected; (void)code; return 0; }
 int lastCommandStatus(void) { return mockStatus; }
@@ -339,7 +345,20 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
         }
         /* A V2-only mock has no legacy divisor; never return its bit mask as one. */
         if (cmd == 0x85 && mockPollingV2Short == 1) { st = 5; goto done; }
-        if (cmd == 5) { ++writes; rates[0] = a[0]; }
+        if (cmd == 5) {
+            ++writes;
+            if (mockLegacySetStatus == 5 || mockLegacySetStatus == -1) { st = mockLegacySetStatus; goto done; }
+            rates[0] = a[0];
+            if (mockLegacySetStatus != 2) { st = mockLegacySetStatus; goto done; }
+        }
+        if (cmd == 0x85) {
+            ++mockLegacyReads;
+            if (mockLegacyDelay > 0) {
+                --mockLegacyDelay;
+                st = 2; ok = 1; out[0] = (B)mockLegacyOldRate;
+                goto done;
+            }
+        }
         st = 2; ok = 1;
         out[0] = (B)rates[0];
         goto done;
@@ -770,6 +789,32 @@ int main(void) {
     CHECK(writeSetting(0, 500) && rates[0] == 16 && readSetting(0, &v) && v == 500);
     mockPollingV2Short = 0; mockStoredRateZero = 0;
 
+    /* Viper V3 Pro SE (0x00DE wired & 0x00DF 1K wireless) V1-only (00:85 / 00:05) async convergence & fast-fail */
+    {
+        unsigned short sePids[2] = {0x00DE, 0x00DF};
+        int si;
+        mockPollingV2 = 0;
+        for (si = 0; si < 2; si++) {
+            pid = sePids[si];
+            rates[0] = 1; /* 1000 Hz legacy divisor */
+            CHECK(readSetting(0, &v) && v == 1000);
+            /* 3 stale readbacks then 4th returns 500 Hz -> PASS with 1 write */
+            w = writes; mockLegacyDelay = 4; mockLegacyOldRate = 1; mockLegacySetStatus = 2;
+            CHECK(writeSetting(0, 500) && writes == w + 1 && rates[0] == 2);
+            /* 6 stale readbacks -> FAIL cleanly with 1 write */
+            rates[0] = 1; w = writes; mockLegacyDelay = 7; mockLegacyOldRate = 1;
+            CHECK(!writeSetting(0, 500) && writes == w + 1);
+            /* 00:05 status 5 (NOT_SUPPORTED) -> fast-fail with 1 write and 0 post-SET readbacks */
+            rates[0] = 1; w = writes; mockLegacyDelay = 0; mockLegacySetStatus = 5; mockLegacyReads = 0;
+            CHECK(!writeSetting(0, 500) && writes == w + 1 && mockLegacyReads == 1);
+            /* 00:05 status 4 (TIMEOUT) where device applied -> readback confirms new rate -> PASS */
+            rates[0] = 1; w = writes; mockLegacyDelay = 3; mockLegacyOldRate = 1; mockLegacySetStatus = 4;
+            CHECK(writeSetting(0, 500) && writes == w + 1 && rates[0] == 2);
+            mockLegacySetStatus = 2; mockLegacyDelay = 0;
+        }
+        mockPollingV2 = 1; rates[0] = 8;
+    }
+
     /* L3 Power/Battery gating & validation + writeActiveStage bounds + mode==0 asym 0B:05 fail */
     pid = 0x00B2; /* Pure wired, no battery */
     CHECK(!readCharging(&v) && !readSetting(8, &v) && !readSetting(9, &v));
@@ -1012,6 +1057,60 @@ int main(void) {
             mockMapCount = 33;
             CHECK(!readSetting(2, &v) && !writeSetting(2, 1));
         }
+    }
+    /* Wave-3 Audit Regressions: 0x00B3/0x00A4 proxySpiVerified gate, 0x00F1 no-battery gate, V4 bump rollback */
+    {
+        unsigned short proxyPids[2] = {0x00B3, 0x00A4};
+        int pi, k, prevW;
+        FrameSyncInfo fs;
+        AuthFingerprintInfo auth;
+        int spiKeys[6] = {2, 3, 4, 5, 12, 13};
+        mockNoHook = 0; mockNoCurve = 0; mockPollingV2 = 1; mockPollingV2Short = 1; mockStoredRateZero = 1; mockRxStoredSupport = 1;
+        for (pi = 0; pi < 2; pi++) {
+            pid = proxyPids[pi];
+            rates[0] = 8; rxStoredRate = 8;
+            mockProxySpiVerified = 0;
+            prevW = writes;
+            for (k = 0; k < 6; k++) {
+                CHECK(!readSetting(spiKeys[k], &v));
+                CHECK(!writeSetting(spiKeys[k], 0));
+            }
+            CHECK(!readFrameSync(&fs));
+            CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
+            CHECK(!resetFrameSyncTelemetry());
+            CHECK(!readAuthFingerprint(&auth));
+            CHECK(writes == prevW);
+            CHECK(readSetting(0, &v) && v == 1000 && writeSetting(0, 4000) && rates[0] == 2 && rxStoredRate == 2);
+            mockProxySpiVerified = 1;
+            reg[0][0x40] = 0x80; reg[0][0x56] = 13;
+            CHECK(readSetting(12, &v) && v == 1);
+            CHECK(readSetting(13, &v) && v == 1);
+            CHECK(writeSetting(12, 0) && reg[0][0x56] == 0);
+            CHECK(writeSetting(13, 0) && (reg[0][0x40] & 0x80) == 0);
+            CHECK(readFrameSync(&fs) && fs.supported == 1);
+            CHECK(writeFrameSyncConfig(1, 18, 6, 0));
+            CHECK(resetFrameSyncTelemetry());
+            mockProxySpiVerified = 0;
+        }
+        mockPollingV2Short = 0; mockStoredRateZero = 0; mockRxStoredSupport = 0;
+
+        /* S4: 0x00F1 Mouse Dock V2 Pro (DEV_POLL_ONLY | DEV_WIRELESS, no DEV_BATTERY) rejects sleep/low-battery */
+        pid = 0x00E3; prevW = writes;
+        CHECK(!readSetting(8, &v) && !readSetting(9, &v) && !writeSetting(8, 300) && !writeSetting(9, 15) && writes == prevW);
+        pid = 0x00F1; prevW = writes;
+        CHECK(!readSetting(8, &v) && !readSetting(9, &v));
+        CHECK(!writeSetting(8, 300) && !writeSetting(9, 15));
+        CHECK(writes == prevW);
+
+        /* S5: Viper V4 Pro (0x00E5/0x00E6) bump-and-fail rollback must NOT strand runtime at bump */
+        for (pi = 0; pi < 2; pi++) {
+            pid = pi ? 0x00E6 : 0x00E5;
+            mockPollingV2 = 1; rates[0] = 8; rates[1] = 8;
+            failPersistRate = 1;
+            CHECK(!writeSetting(0, 8000) && rates[0] == 8);
+            failPersistRate = 0;
+        }
+        pid = 0x00C1;
     }
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
     return 0;

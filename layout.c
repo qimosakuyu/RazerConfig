@@ -23,7 +23,7 @@ typedef struct {
     int id;
 } LayoutItem;
 
-static LayoutItem layoutItems[200];
+static LayoutItem layoutItems[256];
 static int layoutCount, layoutChinese, layoutScale;
 static HWND layoutRoot;
 static HFONT layoutFont;
@@ -117,7 +117,7 @@ static void layoutHeader(void)
     layoutButton(-1, 102, layoutText(L"Refresh", L"刷新"), 307, 21, 54, 15);
     layoutButton(-1, 103, layoutText(L"中文", L"English"), 367, 21, 55, 15);
     layoutLabel(-1, -1, layoutText(L"Firmware version", L"固件版本"), 22, 51, 60, 11);
-    layoutLabel(-1, 104, L"—", 84, 51, 338, 17);
+    layoutLabel(-1, 104, L"—", 84, 51, 338, 22);
 }
 
 static void layoutBasic(void)
@@ -228,10 +228,32 @@ static void layoutFrameSync(void)
     layoutLabel(4, 607, L"", 40, 272, 365, 96);
 }
 
+static void layoutToolsExtra(void)
+{
+    layoutControl(5, -1, L"BUTTON",
+        layoutText(L"Snapshot Diff Guard (Wake-Up Anti-Amnesia)", L"唤醒防失忆快照对比（只读检测 / 回填草稿）"),
+        BS_GROUPBOX, 0, 25, 118, 393, 122);
+    layoutButton(5, 700, layoutText(L"Pin Baseline", L"固定基准快照"), 36, 134, 96, 18);
+    layoutButton(5, 701, layoutText(L"Compare Now", L"立即对比"), 138, 134, 86, 18);
+    layoutButton(5, 702, layoutText(L"Fill Drifted Draft", L"漂移项回填草稿"), 230, 134, 114, 18);
+    layoutButton(5, 703, layoutText(L"Clear", L"清空"), 350, 134, 56, 18);
+    layoutLabel(5, 704, L"", 36, 157, 370, 76);
+
+    layoutControl(5, -1, L"BUTTON",
+        layoutText(L"Virtual Center Arc Sandbox (X/Y CPI Preview)", L"虚拟光头弧线畸变沙盘（纯草稿预览 / 零硬件写入）"),
+        BS_GROUPBOX, 0, 25, 246, 393, 132);
+    layoutControl(5, 710, L"RazerVirtualCenterCanvas", L"", WS_BORDER | WS_TABSTOP, 0, 36, 262, 168, 108);
+    layoutLabel(5, 711, L"", 212, 262, 194, 12);
+    layoutControl(5, 712, L"msctls_trackbar32", L"", WS_TABSTOP | LAYOUT_TRACK_NO_TICKS, 0, 212, 276, 194, 18);
+    layoutLabel(5, 713, L"", 212, 298, 194, 42);
+    layoutButton(5, 714, layoutText(L"Fill Active Stage X", L"回填当前档位 X CPI"), 212, 344, 116, 18);
+    layoutButton(5, 715, layoutText(L"Reset X=Y", L"重置对称 X=Y"), 334, 344, 72, 18);
+}
+
 void showPage(int page)
 {
     int i;
-    if (page < 0 || page > 4) return;
+    if (page < 0 || page > 5) return;
     SendMessageW(ui(100), LAYOUT_TAB_SET_SELECTION, page, 0);
     for (i = 0; i < layoutCount; ++i)
         ShowWindow(layoutItems[i].handle,
@@ -253,8 +275,8 @@ void buildLayout(HWND root, int chinese)
     int i;
     HWND tab;
     LayoutTabItemW item;
-    LPCWSTR en[] = {L"Basic", L"Advanced Sensor", L"Buttons", L"Button Mapping", L"Frame Sync"};
-    LPCWSTR zh[] = {L"基础设置", L"高级传感器", L"按键", L"按键映射", L"帧同步"};
+    LPCWSTR en[] = {L"Basic", L"Advanced Sensor", L"Buttons", L"Button Mapping", L"Frame Sync", L"Tools"};
+    LPCWSTR zh[] = {L"基础设置", L"高级传感器", L"按键", L"按键映射", L"帧同步", L"工具"};
     for (i = layoutCount - 1; i >= 0; --i)
         if (IsWindow(layoutItems[i].handle)) DestroyWindow(layoutItems[i].handle);
     layoutCount = 0;
@@ -270,7 +292,7 @@ void buildLayout(HWND root, int chinese)
         0, 12, 88, 420, 307);
     ZeroMemory(&item, sizeof(item));
     item.mask = LAYOUT_TAB_TEXT;
-    for (i = 0; i < 5; ++i) {
+    for (i = 0; i < 6; ++i) {
         item.text = (LPWSTR)layoutText(en[i], zh[i]);
         SendMessageW(tab, LAYOUT_TAB_INSERT_W, i, (LPARAM)&item);
     }
@@ -281,6 +303,7 @@ void buildLayout(HWND root, int chinese)
     layoutButtons();
     layoutMapping();
     layoutFrameSync();
+    layoutToolsExtra();
     layoutLabel(-1, 105, L"", 14, 398, 270, 13);
     layoutControl(-1, 111, L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, 0, 288, 398, 144, 13);
     layoutButton(-1, 108, layoutText(L"Export…", L"导出…"), 14, 414, 55, 16);

@@ -5,7 +5,7 @@
 #include <stdlib.h>
 
 static BYTE sent[REPORT_BYTES];
-static int reply, packets, mockOnlyTx = 0, mockFailSet = 0, mockFailGet = 0;
+static int reply, packets, polls = 0, mockOnlyTx = 0, mockFailSet = 0, mockFailGet = 0;
 static int checks = 0;
 
 #define CHECK(cond) do { ++checks; if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); exit(1); } } while (0)
@@ -20,6 +20,7 @@ static BOOLEAN WINAPI simulatedSet(HANDLE h, void *data, ULONG size) {
     }
     memcpy(sent, data, size);
     ++packets;
+    polls = 0;
     return TRUE;
 }
 
@@ -76,7 +77,7 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
     } else if (reply == 18) {
         /* Standard Razer BUSY (status 1) on attempt 1, then ACK on attempt 2 */
         if (packets == 1) { r[1] = 1; }
-        else { r[1] = 2; }
+        else { r[1] = 2; if (sent[7] == 11 && sent[8] == 0x86) r[9] = 0xaa; }
     } else if (reply == 19) {
         /* OpenRazer / DAV3 Pro 00:C0 len=1 reply: r[6]=1 with polling mask in r[10] */
         r[1] = 2;
@@ -100,6 +101,30 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
     } else if (reply == 24) {
         /* Standard BUSY with malformed r[6]=81 */
         r[1] = 1; r[6] = 81;
+    } else if (reply == 25) {
+        /* Status 0 (echoed frame) on first 2 polls, then ACK (status 2) on 3rd poll */
+        ++polls;
+        r[1] = (polls <= 2) ? 0 : 2;
+    } else if (reply == 26) {
+        /* Status 0 throughout attempt 1, then ACK (status 2) on attempt 2 */
+        ++polls;
+        r[1] = (packets == 1) ? 0 : 2;
+    } else if (reply == 27) {
+        /* Persistent status 0 across all 3 attempts */
+        ++polls;
+        r[1] = 0;
+    } else if (reply == 28) {
+        /* Attempt 1: poll 1 returns BUSY (1), later polls return unrelated Synapse cross-talk; attempt 2 returns ACK */
+        ++polls;
+        if (packets == 1) {
+            if (polls == 1) { r[1] = 1; }
+            else { r[1] = 2; r[7] = 0x0f; r[8] = 0x03; }
+        } else {
+            r[1] = 2;
+        }
+    } else if (reply == 29) {
+        /* SET polling (00:05 / 00:40) returns status 2 with r[6] = 0 */
+        r[1] = 2; r[6] = 0;
     } else {
         r[1] = reply == 4 ? 4 : reply == 5 ? 5 : 2;
         if (reply == 0) { r[9] = 0xaa; r[12] = 0xfc; }
@@ -312,7 +337,7 @@ int main(void) {
             CHECK(buildTxCandidates(&d5, c) == 3 && c[0] == 0x5F && c[1] == 0x1F && c[2] == 0x3F);
         }
 
-        /* L3 T2/T3: 0B:86 standard BUSY (r[1]==1) does not retry for op=1 or op=2; invalid op/len rejected */
+        /* L3 T2/T3: 0B:86 standard BUSY (r[1]==1) does not retry for op=1 write, but retries for op=2 read; invalid op/len rejected */
         activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1); activeTx = MOUSE_TX;
         {
             BYTE badLen[3] = {1, 0, 0}, badOp[4] = {0, 0, 0, 0};
@@ -323,7 +348,7 @@ int main(void) {
             packets = 0; reply = 20;
             CHECK(!commandStatus(11, 0x86, wr, 4, out, &st) && packets == 1 && st == 1 && lastCommandStatus() == 1);
             packets = 0; reply = 20;
-            CHECK(!commandStatus(11, 0x86, rd, 4, out, &st) && packets == 1 && st == 1 && lastCommandStatus() == 1);
+            CHECK(!commandStatus(11, 0x86, rd, 4, out, &st) && packets == 3 && st == 4 && lastCommandStatus() == 4);
             packets = 0; reply = 24;
             CHECK(!commandStatus(11, 0x86, wr, 4, out, &st) && packets == 1 && st == -1);
             packets = 0; reply = 24;
@@ -365,11 +390,11 @@ int main(void) {
             CHECK(!commandStatus(11, 0x86, fsGet, 25, out, &st) && st == 5);
             /* P1-09: Unknown PID (0x00FF), Gen-3 PIDs (0x00E5/0x00E6) & unverified shared 8K proxies (0x00B3/0x00A4) emit 0 packets for ALL 0B:86 ops */
             {
-                unsigned short blockedPids[5] = {0x00FF, 0x00E5, 0x00E6, 0x00B3, 0x00A4};
+                unsigned short blockedPids[8] = {0x00FF, 0x00E5, 0x00E6, 0x00B3, 0x00A4, 0x0095, 0x00EA, 0x00F1};
                 BYTE spiW2[4] = {1, 13, 0x48, 0xfc};
                 BYTE spiR2[4] = {2, 13, 0x48, 0};
                 int bi;
-                for (bi = 0; bi < 5; bi++) {
+                for (bi = 0; bi < 8; bi++) {
                     activePid = blockedPids[bi]; activeDev = lookupRazerDevice(activePid);
                     packets = 0; reply = 0;
                     CHECK(!commandStatus(11, 0x86, spiW2, 4, out, &st) && packets == 0 && st == 5);
@@ -438,6 +463,87 @@ int main(void) {
       for(j=0;j<3;j++){activePid=ok[j];activeDev=lookupRazerDevice(activePid);packets=0;reply=0;CHECK(commandStatus(11,0x86,q,17,out,&st)&&packets==1&&st==2&&out[0]==0xaa);packets=0;reply=0;CHECK(!commandStatus(11,0x86,b16,16,out,&st)&&packets==0);CHECK(!commandStatus(11,0x86,b4,4,out,&st)&&packets==0);packets=0;reply=2;CHECK(!commandStatus(11,0x86,q,17,out,&st)&&packets==1&&st==5);packets=0;reply=21;CHECK(!commandStatus(11,0x86,q,17,out,&st)&&packets==1&&st==-2);}
       for(j=0;j<5;j++){activePid=no[j];activeDev=lookupRazerDevice(activePid);packets=0;reply=0;CHECK(!commandStatus(11,0x86,q,17,out,&st)&&packets==0&&st==5);}
       activePid=0x00C1;activeDev=lookupRazerDevice(activePid); }
-printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
+    /* Wave-2 wireless status-0, cross-talk BUSY preservation, and 00:05/00:40 zero-len ACK */
+    {
+        BYTE p5[1] = {2}, p40[2] = {0, 16};
+        activePid = 0x00DF; activeDev = lookupRazerDevice(0x00DF);
+        packets = 0; reply = 25;
+        CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 2);
+        packets = 0; reply = 26;
+        CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 2 && st == 2);
+        packets = 0; reply = 27;
+        CHECK(!commandStatus(0, 5, p5, 1, out, &st) && packets == 3 && st == 0);
+        packets = 0; reply = 28;
+        CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 2 && st == 2);
+        packets = 0; reply = 29;
+        CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 2);
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
+        packets = 0; reply = 29;
+        CHECK(commandStatus(0, 0x40, p40, 2, out, &st) && packets == 1 && st == 2);
+    }
+    /* 0x00B3 / 0x00A4 dynamic livehook proxy verification: locked by default, unlocks only after 0B:86 0xAA probe */
+    {
+        unsigned short proxyPids[2] = {0x00B3, 0x00A4};
+        BYTE spiW[4] = {1, 13, 0x48, 0xfc}, spiR[4] = {2, 13, 0x48, 0};
+        BYTE fsSet[6] = {0x10, 1, 18, 0, 0, 0}, fsGet[25] = {0x11}, fsRst[4] = {0x12, 0, 0, 0};
+        BYTE authQ[17] = {0x1F};
+        int pi;
+        for (pi = 0; pi < 2; pi++) {
+            activePid = proxyPids[pi]; activeDev = lookupRazerDevice(activePid);
+            proxySpiVerifiedPid = 0;
+            /* Unverified proxy still blocks all 0B:86 with 0 packets */
+            packets = 0; reply = 0;
+            CHECK(!commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 0 && st == 5);
+            CHECK(!commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 0 && st == 5);
+            CHECK(!commandStatus(11, 0x86, authQ, 17, out, &st) && packets == 0 && st == 5);
+            /* Stock / unpatched mouse behind proxy: probe returns 0 and keeps SPI locked */
+            packets = 0; reply = 5;
+            CHECK(probeSensorHook() == 0 && packets == 1);
+            packets = 0; reply = 0;
+            CHECK(!commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 0 && st == 5);
+            /* Patched mouse behind proxy: probe returns 1 (0xAA) and unlocks full SPI + Frame Sync + Auth */
+            CHECK(!proxySpiVerified());
+            packets = 0; reply = 0;
+            CHECK(probeSensorHook() == 1 && packets == 1 && sent[10] == 13 && sent[11] == 0x48 && proxySpiVerified());
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, spiR, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, fsGet, 25, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, fsRst, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            packets = 0; reply = 0;
+            CHECK(commandStatus(11, 0x86, authQ, 17, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            /* Re-probing a failed/swapped mouse immediately re-locks SPI */
+            packets = 0; reply = 5;
+            CHECK(probeSensorHook() == 0 && packets == 1 && !proxySpiVerified());
+            packets = 0; reply = 0;
+            CHECK(!commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 0 && st == 5);
+        }
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
+    }
+    /* Wave-3 Audit Regressions: 0B:86 read-only BUSY retry vs write non-retry, rateOnlyPacket bounds */
+    {
+        BYTE spiR[4] = {2, 13, 0x48, 0}, spiW[4] = {1, 13, 0x48, 0xfc};
+        BYTE fsGet[25] = {0x11}, fsSet[6] = {0x10, 1, 18, 0, 0, 0}, authQ[17] = {0x1F};
+        BYTE oneByte[1] = {0};
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1); activeTx = MOUSE_TX;
+        packets = 0; reply = 18; CHECK(commandStatus(11, 0x86, spiR, 4, out, &st) && packets == 2 && st == 2 && out[0] == 0xaa);
+        packets = 0; reply = 18; CHECK(commandStatus(11, 0x86, fsGet, 25, out, &st) && packets == 2 && st == 2 && out[0] == 0xaa);
+        packets = 0; reply = 18; CHECK(commandStatus(11, 0x86, authQ, 17, out, &st) && packets == 2 && st == 2 && out[0] == 0xaa);
+        packets = 0; reply = 18; CHECK(!commandStatus(11, 0x86, spiW, 4, out, &st) && packets == 1 && st == 1);
+        packets = 0; reply = 18; CHECK(!commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 1 && st == 1);
+        activePid = 0x00B3; activeDev = lookupRazerDevice(0x00B3); proxySpiVerifiedPid = 0;
+        packets = 0; reply = 18; CHECK(probeSensorHook() == 1 && packets == 2 && proxySpiVerified());
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
+        CHECK(!proxySpiVerified());
+        CHECK(!rateOnlyPacket(0x00F1, 0x40, 0, NULL));
+        CHECK(!rateOnlyPacket(0x00F1, 0x40, 1, oneByte));
+        CHECK(!rateOnlyPacket(0x00F1, 0x40, 2, NULL));
+    }
+    printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
     return 0;
 }

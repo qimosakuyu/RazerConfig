@@ -4,9 +4,9 @@
 
 ![RazerConfig Preview](assets/preview.png)
 
-轻量、离线的 Windows x64 原生 Win32 雷蛇鼠标配置工具（零外部运行时依赖），内置中英文双语界面，采用简洁五页竞技布局（基础设置 / 高级传感器 / 按键 / 按键映射 / 帧同步）。**原厂固件开箱即用，无需刷机**；若设备刷有 `0B:86` livehook 固件（如 Viper V3 Pro v1.15.09/v1.16.00/v1.17.00、DeathAdder V3 v1.03.00 等），则自动开放实时传感器寄存器项；若检测到支持硬件帧同步（`0B:86` `op=0x10/0x11/0x12`，如 Viper V3 Pro `v1.17.00-r3c`），「帧同步」页自动解锁控制与实时遥测。
+轻量、离线的 Windows x64 原生 Win32 雷蛇鼠标配置工具（零外部运行时依赖），内置中英文双语界面，采用简洁六页竞技布局（基础设置 / 高级传感器 / 按键 / 按键映射 / 帧同步 / 工具）。**原厂固件开箱即用，无需刷机**；若设备刷有 `0B:86` livehook 固件（如 Viper V3 Pro v1.15.09/v1.16.00/v1.17.00、DeathAdder V3 v1.03.00 等），则自动开放实时传感器寄存器项；若检测到支持硬件帧同步（`0B:86` `op=0x10/0x11/0x12`，如 Viper V3 Pro `v1.17.00-r3c`），「帧同步」页自动解锁控制与实时遥测。
 
-An offline, lightweight native Win32 x64 configuration utility for Razer gaming mice (`VID 0x1532`) with bilingual EN/ZH UI and a clean 5-tab layout (Basic, Advanced Sensor, Buttons, Button Mapping, Frame Sync). **Works out of the box on stock firmware**; automatically enables live sensor register controls on `0B:86` livehook firmware and unlocks the **Frame Sync** tab (`op=0x10/0x11/0x12`) with live telemetry on compatible firmware such as Viper V3 Pro `v1.17.00-r3c`.
+An offline, lightweight native Win32 x64 configuration utility for Razer gaming mice (`VID 0x1532`) with bilingual EN/ZH UI and a clean 6-tab layout (Basic, Advanced Sensor, Buttons, Button Mapping, Frame Sync, Tools). **Works out of the box on stock firmware**; automatically enables live sensor register controls on `0B:86` livehook firmware and unlocks the **Frame Sync** tab (`op=0x10/0x11/0x12`) with live telemetry on compatible firmware such as Viper V3 Pro `v1.17.00-r3c`.
 
 > **当前回报率能力表**：[POLLING_AUDIT.md](POLLING_AUDIT.md)。[旧版测试记录](docs/UPDATE_REPORT.md) 仅供历史对照。
 
@@ -49,7 +49,7 @@ Stock settings do not require a firmware change. Frame Sync requires compatible 
   - 回报率：根据设备型号选择传统协议或 V2。V2 专用设备不回退到旧式写入，已确认超时或 I/O 故障不会触发另一协议的盲写。未知机型和蓝牙固定档位不开放修改。
   - DPI：优先锁定 `04:86` 多档表（80B / 38B 自动探测并在写后沿用锁定长度回读，容忍非 V3P 鼠标归零或新档固件填充保留字），不支持时自动回退 `04:85` / `04:05` 单 XY DPI，并按机型 `maxDpi` 限幅。
   - LOD 与动态灵敏度：自动探测 `0B:85` 非对称 LOD 能力（不支持非对称的机型仅显示低/中/高三档），区分原厂未校准 `mode=0` 与对称低档，并在失败时上报回滚告警；`0B:92` / `0B:93` 读取受 `valid[11]` 门控。
-- **设备能力分级 / Capability Gating**：已纳入 Mouse Dock Pro (`0x00A4`) 与 HyperPolling 8K 接收器 (`0x00B3`) 的代理上限提示（35K DPI 受配对鼠标限制；`0x00B3`/`0x00A4` 因共享接收器暂缺实机配对 PID 探测，默认移除 `DEV_SPI_ALLOW` 并在传输层零发包拦截 `0B:86` 以防误写非 PAW3950 机型，同时完整保留 8K 回报率、DPI、按键映射与接收器 LED 控制）；AA/AAA 干电池机型跳过 `07:84` 充电查询（`0x00E0` 暂待公开 OpenRazer/FreeRazer 数据库进一步确认）；蓝牙 `0x0095` 固定 125 Hz 只读；仅 6 款确认带可配置指示灯的接收器/底座（`0x00B3`/`0x00A4`/`0x00E6`/`0x00C1`/`0x00BF`/`0x009F`）开放接收器 LED 控制；Gen-3 机型（如 Viper V4 Pro `0x00E5`/`0x00E6`）默认屏蔽 PAW3950 SPI 寄存器；PAW3399（6 PID，`DEV_SPI_PAW3399`）与 Focus X 26K（2 PID，`DEV_SPI_FOCUSX26K`）仅按反汇编实测白名单放行对应寄存器。
+- **设备能力分级 / Capability Gating**：已纳入 Mouse Dock Pro (`0x00A4`) 与 HyperPolling 8K 接收器 (`0x00B3`) 的代理上限提示（35K DPI 受配对鼠标限制；`0x00B3`/`0x00A4` 因共享接收器暂缺实机配对 PID 探测，默认移除 `DEV_SPI_ALLOW` 并拦截 `0B:86` 写操作，仅在通过 `0B:86` 只读探针动态验证配对鼠标为受支持定制补丁固件后放行 SPI/帧同步，切设备或断开时自动重新锁死，同时完整保留 8K 回报率、DPI、按键映射与接收器 LED 控制）；AA/AAA 干电池机型跳过 `07:84` 充电查询（`0x00E0` 暂待公开 OpenRazer/FreeRazer 数据库进一步确认）；蓝牙 `0x0095` 固定 125 Hz 只读；仅 6 款确认带可配置指示灯的接收器/底座（`0x00B3`/`0x00A4`/`0x00E6`/`0x00C1`/`0x00BF`/`0x009F`）开放接收器 LED 控制；Gen-3 机型（如 Viper V4 Pro `0x00E5`/`0x00E6`）默认屏蔽 PAW3950 SPI 寄存器；PAW3399（6 PID，`DEV_SPI_PAW3399`）与 Focus X 26K（2 PID，`DEV_SPI_FOCUSX26K`）仅按反汇编实测白名单放行对应寄存器。
 - **硬件帧同步页（Tab 5 / Frame Sync）**：支持 `0B:86` `op=0x10`（下发模式/提前量/P 跨度）、`op=0x11`（25 字节实时遥测：锁定状态、连续锁定计数、`cur_p`/`want_p`/`p_nom`、`last_err_us`、峰峰值抖动、调节次数、故障总数、无线时隙、采样边沿与读取时刻、回报率与 `D=1/D=2` 分频模式）、`op=0x12`（清零统计计数；清除故障锁存由 `op=0x10` bit 2 执行）。不支持该协议的原厂固件、旧版 livehook 或未知 PID 自动灰显保护，不开放帧同步写入。
 - **配置文件 / Profiles (`.rzp` / `.v3p`)**：导出为 `RazerProfile 2`（`.rzp`），兼容导入 `ViperProfile 1` 与 `ViperProfile 2`（`.v3p`），跨设备导入时自动限幅至当前设备 `maxDpi`。
 

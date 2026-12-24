@@ -17,6 +17,7 @@ int discoveredPid(int index);
 const RazerDeviceInfo *activeDeviceInfo(void);
 int lastCommandStatus(void);
 int probeSensorHook(void); /* 1 confirmed, 0 rejected, -1 inconclusive/busy */
+int proxySpiVerified(void);
 void disconnectDevice(void);
 int command(int cls, int cmd, unsigned char *args, int len, unsigned char out[80]);
 int commandStatus(int cls, int cmd, unsigned char *args, int len, unsigned char out[80], int *outStatus);

@@ -132,6 +132,7 @@ $testSettingsExe = Join-Path ([IO.Path]::GetTempPath()) "razer-check-settings-$r
 $testTransportExe = Join-Path ([IO.Path]::GetTempPath()) "razer-check-transport-$runId.exe"
 $testPollingExe = Join-Path ([IO.Path]::GetTempPath()) "razer-check-polling-$runId.exe"
 $testMatrixExe = Join-Path ([IO.Path]::GetTempPath()) "razer-check-matrix-$runId.exe"
+$testToolsExtraExe = Join-Path ([IO.Path]::GetTempPath()) "razer-check-tools-extra-$runId.exe"
 $candidate = Join-Path $PSScriptRoot "RazerConfig-$runId.exe"
 try {
     & $cc @prefix @warn check-settings.c settings.c devices.c -o $testSettingsExe
@@ -157,6 +158,12 @@ try {
     Assert-PeAmd64 $testMatrixExe
     & $testMatrixExe
     if ($LASTEXITCODE -ne 0) { throw "PID matrix failed ($LASTEXITCODE)." }
+
+    & $cc @prefix @warn check-tools-extra.c -o $testToolsExtraExe
+    if ($LASTEXITCODE -ne 0) { throw "Tools extra test build failed ($LASTEXITCODE)." }
+    Assert-PeAmd64 $testToolsExtraExe
+    & $testToolsExtraExe
+    if ($LASTEXITCODE -ne 0) { throw "Tools extra tests failed ($LASTEXITCODE)." }
 
     & $cc @prefix @warn @gui main.c settings.c transport.c devices.c -luser32 -lgdi32 -o $candidate
     if ($LASTEXITCODE -ne 0) { throw "Application build failed ($LASTEXITCODE)." }
@@ -191,7 +198,7 @@ try {
     }
     Write-Output "BUILT AMD64 RazerConfig.exe SHA256=$h ($((Get-Item -LiteralPath $exePath).Length) B)"
 } finally {
-    foreach ($file in $testSettingsExe, $testTransportExe, $testPollingExe, $testMatrixExe, $candidate) {
+    foreach ($file in $testSettingsExe, $testTransportExe, $testPollingExe, $testMatrixExe, $testToolsExtraExe, $candidate) {
         if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
     }
     Pop-Location

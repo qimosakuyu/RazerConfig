@@ -1,4 +1,4 @@
-/* Verified read-before-write / read-after-write settings layer. */
+﻿/* Verified read-before-write / read-after-write settings layer. */
 #include <string.h>
 #include "settings.h"
 #include "devices.h"
@@ -466,9 +466,11 @@ static int readPollingV2Ex(int selector, int *result, int *matchedLen, int *outS
     return 0;
 }
 
+int proxySpiVerified(void);
+
 static int deviceAllowsSpi(void)
 {
-    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW);
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW) || proxySpiVerified();
 }
 
 static int deviceIsPaw3399(void)
@@ -483,17 +485,17 @@ static int deviceIsFocusX26k(void)
 
 static int deviceAllowsSpiSync(void)
 {
-    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399);
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399) || proxySpiVerified();
 }
 
 static int deviceAllowsSpiRest(void)
 {
-    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K);
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K) || proxySpiVerified();
 }
 
 static int deviceAllowsSpiFps(void)
 {
-    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K);
+    return devHasCap(findKnownRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K) || proxySpiVerified();
 }
 
 static int readStoredOn(int rx, int *rate, int *status)
@@ -657,7 +659,11 @@ int readPollingState(PollingState *p)
     if (p->pairedPid && dockPeer()!=p->pairedPid) return 0;
     if (p->len && (devHasCap(dev, DEV_WIRELESS) || v4PersistFirstRate(p->pid)) && !devHasCap(dev, DEV_POLL_ONLY)) {
         int st = -1;
-        if (!readPollingStoredV2(&p->stored, &p->rx, &st) && !isFallbackStatus(st)) return 0;
+        if (!readPollingStoredV2(&p->stored, &p->rx, &st)) {
+            if (!isFallbackStatus(st)) return 0;
+            p->stored = 0;
+            p->rx = 0;
+        }
     }
     return 1;
 }
@@ -703,10 +709,15 @@ static void restorePolling(const PollingState *prior, int target, int secondSent
     if (connectedPid() != prior->pid) return;
     if (v4PersistFirstRate(prior->pid) && !prior->pairedPid) {
         int want = prior->stored ? prior->stored : prior->rate;
-        if ((readPollingV2Fixed(0, prior->len, &live, NULL) && live == target && live != want) ||
+        int wantCode = encodePollingV2Code(want);
+        if (!wantCode) return;
+        if ((readPollingV2Fixed(0, prior->len, &live, NULL) && live != want) ||
             (secondAck || (readStoredOn(prior->rx, &stored, NULL) && stored == target && stored != want)))
-            (void)setRateCode(0, 1, encodePollingV2Code(want));
-        (void)readPollingV2Fixed(0, prior->len, &live, NULL);
+            (void)setRateCode(0, 1, wantCode);
+        if (readPollingV2Fixed(0, prior->len, &live, NULL) && live != want) {
+            (void)setRateCode(0, 0, wantCode);
+            (void)readPollingV2Fixed(0, prior->len, &live, NULL);
+        }
         if (prior->stored) (void)readStoredOn(prior->rx, &stored, NULL);
         return;
     }
@@ -722,8 +733,9 @@ static void restorePolling(const PollingState *prior, int target, int secondSent
         if (prior->stored != target &&
             (secondAck || (readStoredOn(prior->rx, &stored, NULL) && stored == target)))
             (void)setRateCode(prior->rx, 1, encodePollingV2Code(prior->stored));
-    } else if (secondSent && restored && pairedRateSet(prior->pid)) {
-        (void)setRateCode(prior->pid == 0x0091, 1, encodePollingV2Code(prior->rate));
+    } else if (secondSent && (restored || secondAck) && pairedRateSet(prior->pid)) {
+        int rcode = encodePollingV2Code(prior->rate);
+        if (rcode) (void)setRateCode(prior->pid == 0x0091, 1, rcode);
     }
     (void)readPollingV2Fixed(0, prior->len, &live, NULL);
     if (prior->stored) (void)readStoredOn(prior->rx, &stored, NULL);
@@ -750,12 +762,19 @@ int writePollingChecked(int value, const PollingState *baseline)
     }
     if (!old.len) {
         Byte args[1], out[80];
+        int st = -1, ok;
         if (value > 1000) return 0;
         if (old.rate == value) return 1;
         args[0] = (Byte)(1000 / value);
-        /* Single SET: a fresh matching readback can resolve a lost ACK. */
-        (void)commandStatus(0, 5, args, 1, out, NULL);
-        return readPollingLegacy(&actual, NULL) && actual == value;
+        /* Single SET: retry readback up to 6 times for async wireless RF convergence. */
+        ok = commandStatus(0, 5, args, 1, out, &st);
+        if (!ok && st == 5) return 0;
+        for (attempt = 0; attempt < 6; ++attempt) {
+            st = -1;
+            if (readPollingLegacy(&actual, &st) && actual == value) return 1;
+            if (st == 5 || st == -1) break;
+        }
+        return 0;
     }
     if (requiresSavedFF(dev->pid) && (!old.rx || !old.stored)) return 0;
     if (old.rate == value && (!old.stored || old.stored == value)) return 1;
@@ -772,14 +791,17 @@ int writePollingChecked(int value, const PollingState *baseline)
         }
         /* Semi-synced recovery: bump runtime to a neighbor rate so selector=1 commits to Flash. */
         (void)setRateCode(0, 0, bump);
-        if (setRateCode(0, 1, code)) {
-            for (attempt = 0; attempt < 6; ++attempt) {
-                if (readPollingV2Fixed(0, old.len, &actual, NULL) && actual == value &&
-                    (!old.stored || (readStoredOn(old.rx, &stored, NULL) && stored == value)))
-                    return 1;
+        {
+            int bumpAck = setRateCode(0, 1, code);
+            if (bumpAck) {
+                for (attempt = 0; attempt < 6; ++attempt) {
+                    if (readPollingV2Fixed(0, old.len, &actual, NULL) && actual == value &&
+                        (!old.stored || (readStoredOn(old.rx, &stored, NULL) && stored == value)))
+                        return 1;
+                }
             }
+            restorePolling(&old, value, 1, bumpAck);
         }
-        restorePolling(&old, value, 1, 1);
         return 0;
     }
     pair = old.stored || pairedRateSet(old.pid);
@@ -926,7 +948,7 @@ static int restoreLod(const LodSnapshot *before, const LodSnapshot *target,
         !(attemptedPair && sameLodPair(&now, target))) return 0;
     if (before->pairKnown && !sameLodPair(&now, before) && now.mode == 4 && before->lift > before->land) {
         (void)writeLodPair(before->lift, before->land, out);
-        if (!readLodSnapshot(&now, 0) || !sameLodMode(&now, target)) return 0;
+        if (!readLodSnapshot(&now, 0) || (!sameLodMode(&now, before) && !sameLodMode(&now, target))) return 0;
         if (!sameLodPair(&now, before) && !sameLodPair(&now, target)) return 0;
     }
     if (!sameLodMode(&now, before)) {
@@ -1080,7 +1102,7 @@ int readSetting(int key, int *v)
     if (key != 8 && key != 9) return 0;
     {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-        if (!devHasCap(dev, DEV_WIRELESS | DEV_BATTERY)) return 0;
+        if (!devHasCap(dev, DEV_BATTERY) || devHasCap(dev, DEV_POLL_ONLY)) return 0;
     }
     if (!commandStatus(7, key == 8 ? 0x83 : 0x81, a, key == 8 ? 2 : 1, out, NULL)) return 0;
     if (key == 8) {
@@ -1115,7 +1137,7 @@ int writeSetting(int key, int v)
     if (key == 0) return writePollingChecked(v, NULL);
     if (key == 8 || key == 9) {
         const RazerDeviceInfo *dev = lookupRazerDevice(connectedPid());
-        if (!devHasCap(dev, DEV_WIRELESS | DEV_BATTERY)) return 0;
+        if (!devHasCap(dev, DEV_BATTERY) || devHasCap(dev, DEV_POLL_ONLY)) return 0;
         if (key == 8 && (v < 0 || v > SLEEP_MAX_SECONDS)) return 0;
         if (key == 9 && (v < BATTERY_LOW_MIN || v > BATTERY_LOW_MAX)) return 0;
     }
@@ -1167,7 +1189,13 @@ int writeCurveThreshold(int mode, int v)
     if (!curveThresholdSelector(0, mode, &origCur) || !curveThresholdSelector(1, mode, &origStored)) return 0;
     if (origCur == v && origStored == v) return 1;
     a[0] = 1; a[1] = (Byte)mode; a[2] = (Byte)v;
-    if (!commandStatus(11, 0x12, a, 3, out, NULL)) return 0;
+    if (!commandStatus(11, 0x12, a, 3, out, NULL)) {
+        if (curveThresholdSelector(1, mode, &stored) && stored != origStored) {
+            a[0] = 1; a[1] = (Byte)mode; a[2] = (Byte)origStored;
+            (void)commandStatus(11, 0x12, a, 3, out, NULL);
+        }
+        return 0;
+    }
     a[0] = 0; a[1] = (Byte)mode; a[2] = (Byte)v;
     if (commandStatus(11, 0x12, a, 3, out, NULL) &&
         curveThresholdSelector(1, mode, &stored) && stored == v &&
@@ -1345,7 +1373,7 @@ int readAuthFingerprint(AuthFingerprintInfo *info)
     Byte a[17], out[80];
     int st = 0, i;
     Byte x = 0xA5U, sum = 0U;
-    if (!info || !devHasCap(lookupRazerDevice(connectedPid()), DEV_SPI_ALLOW | DEV_SPI_PAW3399 | DEV_SPI_FOCUSX26K)) return 0;
+    if (!info || !deviceAllowsSpiRest()) return 0;
     memset(info, 0, sizeof *info);
     memset(a, 0, sizeof a);
     a[0] = 0x1F;

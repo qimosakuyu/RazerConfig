@@ -216,15 +216,24 @@ static void readAll(Snapshot *s) {
     if (s->hasReceiver) readReceiverInfo(s);
     /* Read route, active and saved values together, once. A transient
        failure must not silently convert a dual-slot device to single-slot. */
+    memset(&s->polling, 0, sizeof s->polling);
     s->valid[0] = readPollingState(&s->polling) && s->polling.pid == s->pid;
-    s->hasPollingV2 = s->polling.len != 0;
-    s->hasPollingV2Stored = s->rateStoredOK = s->polling.stored != 0;
-    s->rateStored = s->polling.stored;
-    s->value[0] = s->polling.rate;
+    if (s->valid[0]) {
+        s->hasPollingV2 = s->polling.len != 0;
+        s->hasPollingV2Stored = s->rateStoredOK = s->polling.stored != 0;
+        s->rateStored = s->polling.stored;
+        s->value[0] = s->polling.rate;
+    } else {
+        s->hasPollingV2 = 0;
+        s->hasPollingV2Stored = s->rateStoredOK = 0;
+        s->rateStored = 0;
+        s->value[0] = 0;
+    }
     if (devHasCap(findKnownRazerDevice(s->pid), DEV_POLL_ONLY)) return;
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
-    s->hook = (s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k) ? probeSensorHook() : 0;
+    s->hook = (s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k || s->isRxPollingProxy) ? probeSensorHook() : 0;
+    if (s->isRxPollingProxy && s->hook == 1) s->spiAllowed = 1;
     if ((s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k) && s->hook == 1) {
         if (s->spiAllowed) refreshFs(&s->fs);
         readAuthFingerprint(&s->auth);
@@ -246,13 +255,23 @@ static void readAll(Snapshot *s) {
 static int applySingleKey(int k) {
     int current;
     if (k == 0) {
-        if (!job.before.valid[0] || !writePollingChecked(job.desired[0], &job.before.polling)) return 0;
+        if (!job.before.valid[0]) return 0;
+        if (job.stagesChanged) {
+            PollingState cur;
+            if (readPollingState(&cur) && cur.pid == job.before.pid && cur.len == job.before.polling.len)
+                job.before.polling = cur;
+        }
+        if (!writePollingChecked(job.desired[0], &job.before.polling)) return 0;
         job.applied++; job.succeeded[0] = 1; return 1;
     }
     if (k == 10) {
         int mode;
-        if (!readSetting(1, &mode) || mode != job.before.value[1]) return 0;
-        if (job.before.valid[k] && (!readSetting(k, &current) || current != job.before.value[k])) return 0;
+        if (!readSetting(1, &mode)) return 0;
+        if (mode != job.before.value[1]) { job.stale = 1; return 0; }
+        if (job.before.valid[k]) {
+            if (!readSetting(k, &current)) return 0;
+            if (current != job.before.value[k]) { job.stale = 1; return 0; }
+        }
     } else if (!readSetting(k, &current)) {
         return 0;
     } else if (current == job.desired[k] && k != 1 && k != 6 && k != 7 && k != 11) {
@@ -717,11 +736,11 @@ static void renderFrameSync(void) {
                 L"帧同步遥测尚未确认；在刷新确认前已锁定传感器帧率预设。"));
         } else {
             SetWindowTextW(ui(600), tr(
-                L"Frame Sync unavailable (requires Viper V3 Pro v1.17.00-r3b+ firmware). Controls locked.",
-                L"当前固件不支持硬件帧同步（需要 Viper V3 Pro v1.17.00-r3b 及以上固件），控件已只读锁定。"));
+                L"Frame Sync unavailable (requires supported patched firmware). Controls locked.",
+                L"当前固件不支持硬件帧同步（需要受支持的定制补丁固件），控件已只读锁定。"));
             SetWindowTextW(ui(607), tr(
-                L"No v1.17.00 Frame Sync telemetry available on current device.",
-                L"当前设备未返回 v1.17.00 帧同步遥测数据。"));
+                L"No Frame Sync telemetry available on current device.",
+                L"当前设备未返回帧同步遥测数据。"));
         }
     }
     EnableWindow(ui(601), canWrite);
@@ -753,6 +772,7 @@ static void formatSubtleWatermark(wchar_t *out, size_t count, int chinese, int f
 
 static void setLodPairUI(int lift, int land);
 static void clearLodPairUI(void);
+static void renderToolsExtra(void);
 
 static void render(void) {
     wchar_t s[512], model[80];
@@ -930,6 +950,7 @@ static void render(void) {
     }
     maps();
     renderFrameSync();
+    renderToolsExtra();
     EnableWindow(ui(512), online); EnableWindow(ui(108), online && !devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY));
     EnableWindow(ui(109), editable && !devHasCap(findKnownRazerDevice(state.pid), DEV_POLL_ONLY));
     rendering = 0;
@@ -1119,4 +1140,5 @@ static int collect(void) { return collectInto(&job); }
 
 #include "curve.c"
 #include "diagnostics.c"
+#include "tools_extra_ui.c"
 #include "window.c"

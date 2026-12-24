@@ -84,6 +84,7 @@ static int awaitingChange(void) {
 
 static void rebuild(void) {
     registerCurveCanvas();
+    registerVirtualCenterCanvas();
     rendering = 1; buildLayout(root, zh); options(); render(); showPage(page);
 }
 
@@ -131,9 +132,13 @@ static const wchar_t *connectionStatus(int wirelessNoReply) {
         if (!offline && !findKnownRazerDevice(state.pid))
             return tr(L"Read-only mode (unknown PID). Settings can be viewed and exported, but writes are disabled.",
                       L"只读模式（未收录型号，仅查看与导出，已禁用写入）。");
-        if (state.hook == 0)
+        if (state.hook == 0) {
+            if (state.isRxPollingProxy)
+                return tr(L"Stock-compatible mode (8K proxy). Native settings available; paired mouse has no 0B:86 sensor hook.",
+                          L"原厂兼容模式（8K 接收器）：原生设置可用，配对鼠标固件未检测到 0B:86 高级传感器钩子。");
             return tr(L"Stock-compatible mode. Native settings available; sensor extension unavailable.",
                       L"原厂兼容模式：原生设置可用，高级寄存器项已停用。");
+        }
         if (state.hook < 0)
             return tr(L"Native settings available. Sensor extension unconfirmed; refresh to retry.",
                       L"原生设置可用。高级传感器扩展未确认，可刷新重试。");
@@ -816,6 +821,7 @@ static void handleControl(int id, int event) {
         }
         memset(&job, 0, sizeof job); job.before = state; begin(FS_RESET); return;
     }
+    if (handleToolsExtraCommand(id, event)) return;
     if (!isDeviceEditable()) return;
     if (id == 215 && event == CBN_SELCHANGE) {
         int count = choice(215) + 1;
@@ -906,10 +912,13 @@ static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_COMMAND: handleControl(LOWORD(wp), HIWORD(wp)); return 0;
     case WM_HSCROLL:
-        if (!rendering && isDeviceEditable() && lp) {
-            int id = GetDlgCtrlID((HWND)lp);
-            if ((id >= 400 && id < 405) || (id >= 410 && id < 415))
-                integerText(id + 20, (int)SendMessageW((HWND)lp, TBPOS, 0, 0));
+        if (!rendering && lp) {
+            if (handleToolsExtraHScroll((HWND)lp)) return 0;
+            if (isDeviceEditable()) {
+                int id = GetDlgCtrlID((HWND)lp);
+                if ((id >= 400 && id < 405) || (id >= 410 && id < 415))
+                    integerText(id + 20, (int)SendMessageW((HWND)lp, TBPOS, 0, 0));
+            }
         }
         return 0;
     case WM_NOTIFY:
@@ -1540,8 +1549,36 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         }
         {
             int i;
-            for (i = 0; i < 5; i++) { showPage(i); if ((int)SendMessageW(ui(100), TABGET, 0, 0) != i) return 10 + i; }
+            for (i = 0; i < 6; i++) { showPage(i); if ((int)SendMessageW(ui(100), TABGET, 0, 0) != i) return 10 + i; }
             if (!ui(600) || !ui(601) || !ui(602) || !ui(603) || !ui(604) || !ui(605) || !ui(606) || !ui(607)) return 19;
+            if (!ui(700) || !ui(701) || !ui(702) || !ui(703) || !ui(704) || !ui(710) || !ui(711) || !ui(712) || !ui(713) || !ui(714) || !ui(715)) return 94;
+            {
+                RECT tr, r700, r704, r710, r714, r715;
+                int savedRate = state.value[0];
+                int curX = 0;
+                showPage(5);
+                GetWindowRect(ui(100), &tr);
+                GetWindowRect(ui(700), &r700); GetWindowRect(ui(704), &r704);
+                GetWindowRect(ui(710), &r710); GetWindowRect(ui(714), &r714); GetWindowRect(ui(715), &r715);
+                if (r700.bottom > r704.top || r704.bottom > r710.top || r710.right > r714.left ||
+                    r714.right > r715.left || r710.bottom > tr.bottom || r715.right > tr.right) return 95;
+                handleControl(700, BN_CLICKED);
+                if (!snapBaseline.valid || snapLastReport.status != SNAP_DIFF_MATCH) return 96;
+                state.value[0] = 500;
+                handleControl(701, BN_CLICKED);
+                if (snapLastReport.status != SNAP_DIFF_DRIFT || !snapLastReport.keyDrifted[0]) return 97;
+                handleControl(702, BN_CLICKED);
+                if (!marks[0]) return 98;
+                state.value[0] = savedRate; marks[0] = 0;
+                handleControl(703, BN_CLICKED);
+                vcOffsetMm = 10; renderToolsExtra();
+                handleControl(714, BN_CLICKED);
+                if (!number(420 + vcActiveStageIndex(), 100, currentMaxDpi(), &curX) || curX >= vcCurrentBaseY()) return 99;
+                handleControl(715, BN_CLICKED);
+                if (!number(420 + vcActiveStageIndex(), 100, currentMaxDpi(), &curX) || curX != vcCurrentBaseY()) return 100;
+                stageDirty[vcActiveStageIndex()] = 0;
+                inputsChanged();
+            }
             /* Verify Tab 5 (Frame Sync) containment, non-overlap, gating & preview controls */
             {
                 RECT tr, r4, r5, r6, r7;
