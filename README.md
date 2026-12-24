@@ -59,7 +59,7 @@ Stock settings do not require a firmware change. Frame Sync requires compatible 
 pwsh -NoProfile -File .\build.ps1
 ```
 
-默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、`check-polling.c`、`check-pid-matrix.c`、AMD64 PE 文件头与架构校验（不是数字签名）以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
+默认使用 MinGW-w64 GCC（`-Wall -Wextra -Werror -mwindows -Os -s`），支持通过环境变量 `RAZERCONFIG_GCC` 或 `-Compiler` 参数指定编译器。脚本自动运行 `check-settings.c`、`check-transport.c`、`check-polling.c`、`check-pid-matrix.c`、`check-tools-extra.c`、AMD64 PE 文件头与架构校验（不是数字签名）以及 `--selftest --en` / `--selftest --zh`，确认无进程占用后输出 `RazerConfig.exe`。
 
 可用 `RazerConfig.exe --preview --zh` 或 `--preview --en` 进行离线预览（不访问任何 HID 设备）。
 
@@ -222,7 +222,6 @@ This project respects third-party intellectual property and trademark rights. If
 ---
 
 ### 本版校验信息（v1.0.7）
-- 文件：RazerConfig.exe（231,936 字节，AMD64 免安装单文件）
-- SHA-256：FBDA6936E6187D55A7C4DB20830A1B88074497AF8A0C3E101A48559552DB1AF3
-- 离线验收：check-settings 4533/4533、check-transport 183/183、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。
-
+- 文件：RazerConfig.exe（319,488 字节，AMD64 免安装单文件）
+- SHA-256：425C9589788B40148E6B52DF5A29720B0046CE275DB0D056D65ADDE12B679FC2
+- 离线验收：check-settings 4620/4620、check-transport 274/274、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。

@@ -98,6 +98,18 @@ int main(void) {
     expect(rep.status == SNAP_DIFF_DRIFT && rep.fsDrifted == 1 && rep.driftedCount == 1,
            "SB-08b Frame Sync enable cleared -> fsDrifted");
 
+    /* SB-09: Stage count shrink marks truncated slots for draft refill */
+    {
+        unsigned char shrunk[38];
+        memcpy(shrunk, tbl, sizeof(shrunk));
+        shrunk[2] = 2;
+        snapshotCompare(&base, 1, 0x00C1, 0x00C1, 1, 1, shrunk, 2, 1, valid, val, 1, FS_FLAG_ENABLE, 18, 6, &rep);
+        expect(rep.status == SNAP_DIFF_DRIFT && rep.stageCountDrifted == 1 &&
+               rep.stageDrifted[0] == 0 && rep.stageDrifted[1] == 0 &&
+               rep.stageDrifted[2] == 3 && (base.stageCount <= 3 || rep.stageDrifted[3] == 3),
+               "SB-09 stageCount shrink marks hidden slots for restore");
+    }
+
     /* VC-01: 0 mm center -> X=Y, scale=1.0 */
     vcCompute(0, 800, 35000, &vc);
     expect(vc.offsetMm == 0 && vc.recX == 800 && vc.aspectPct == 100 && fabsf(vc.xScale - 1.0f) < 1e-5f,
@@ -136,6 +148,6 @@ int main(void) {
         fprintf(stderr, "check-tools-extra: %d failure(s)\n", failures);
         return 1;
     }
-    printf("PASS check-tools-extra (15/15 assertions)\n");
+    printf("PASS check-tools-extra (16/16 assertions)\n");
     return 0;
 }

@@ -159,6 +159,10 @@ static inline int snapshotCompare(
                 if (cy != base->stageY[i]) out->stageDrifted[i] |= 2;
                 if (out->stageDrifted[i]) out->driftedCount++;
             }
+            for (i = cmpCnt; i < base->stageCount; i++) {
+                out->stageDrifted[i] |= 3;
+                out->driftedCount++;
+            }
         }
     }
     if (base->activeStageOK) {
@@ -172,7 +176,7 @@ static inline int snapshotCompare(
 
     for (i = 0; i < SNAP_KEYS; i++) {
         if (!base->keyValid[i]) continue;
-        if (!valid || !valid[i]) {
+        if (!valid || !valid[i] || !val) {
             out->keyMissing[i] = 1;
             out->missingCount++;
         } else if (val[i] != base->keyVal[i]) {
