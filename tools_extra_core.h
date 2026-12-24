@@ -161,7 +161,6 @@ static inline int snapshotCompare(
             }
             for (i = cmpCnt; i < base->stageCount; i++) {
                 out->stageDrifted[i] |= 3;
-                out->driftedCount++;
             }
         }
     }

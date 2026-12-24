@@ -223,5 +223,5 @@ This project respects third-party intellectual property and trademark rights. If
 
 ### 本版校验信息（v1.0.7）
 - 文件：RazerConfig.exe（319,488 字节，AMD64 免安装单文件）
-- SHA-256：425C9589788B40148E6B52DF5A29720B0046CE275DB0D056D65ADDE12B679FC2
+- SHA-256：9F0AB3D0C3D1370C7D2E9CEE7F32D88D5E3DF32C35322385AE3316DC6569BBF1
 - 离线验收：check-settings 4620/4620、check-transport 274/274、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。
