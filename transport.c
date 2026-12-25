@@ -86,6 +86,8 @@ static HANDLE active = INVALID_HANDLE_VALUE;
 static int activePid, activeTx = MOUSE_TX, activeMouseOnlineFlag, lastStatus = ST_IO_ERROR, deviceCount;
 static const RazerDeviceInfo *activeDev;
 static int proxySpiVerifiedPid = 0;
+static HANDLE proxySpiVerifiedHandle = INVALID_HANDLE_VALUE;
+static int proxySpiVerifiedTx = 0;
 static int proxyProbeInFlight = 0;
 
 /* Opt-in, process-lifetime diagnostic. No serials, paths, cursor/button data
@@ -303,7 +305,10 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
     if (cls == 0x0b && cmd == 0x86) {
         const RazerDeviceInfo *spiDev = findKnownRazerDevice(activePid);
         int fullSpi = devHasCap(spiDev, DEV_SPI_ALLOW) ||
-                      (activePid != 0 && devHasCap(spiDev, DEV_RX_POLLING_PROXY) && proxySpiVerifiedPid == activePid);
+                      (activePid != 0 && devHasCap(spiDev, DEV_RX_POLLING_PROXY) &&
+                       proxySpiVerifiedPid == activePid &&
+                       proxySpiVerifiedHandle == h &&
+                       proxySpiVerifiedTx == txid);
         int proxyProbe = proxyProbeInFlight && devHasCap(spiDev, DEV_RX_POLLING_PROXY) &&
                          len == 4 && t[9] == 2 && t[10] == 13 && t[11] == 0x48;
         int paw3399Spi = devHasCap(spiDev, DEV_SPI_PAW3399);
@@ -644,7 +649,11 @@ int probeSensorHook(void) {
     if (isProxy) proxyProbeInFlight = 1;
     ok = exchangeStatus(active, tx, 11, 0x86, args, 4, NULL, &status);
     proxyProbeInFlight = 0;
-    if (isProxy) proxySpiVerifiedPid = ok ? activePid : 0;
+    if (isProxy) {
+        proxySpiVerifiedPid = ok ? activePid : 0;
+        proxySpiVerifiedHandle = ok ? active : INVALID_HANDLE_VALUE;
+        proxySpiVerifiedTx = ok ? tx : 0;
+    }
     lastStatus = status;
     LeaveCriticalSection(&guard);
     if (ok) return 1;
@@ -688,6 +697,8 @@ static void closeActive(void) {
     activeMouseOnlineFlag = 0;
     activeDev = NULL;
     proxySpiVerifiedPid = 0;
+    proxySpiVerifiedHandle = INVALID_HANDLE_VALUE;
+    proxySpiVerifiedTx = 0;
     proxyProbeInFlight = 0;
     lastStatus = ST_IO_ERROR;
 }
@@ -749,6 +760,8 @@ int proxySpiVerified(void) {
     int ok;
     enterTransport();
     ok = activePid != 0 && proxySpiVerifiedPid == activePid &&
+         proxySpiVerifiedHandle == active &&
+         proxySpiVerifiedTx == (activeTx ? activeTx : MOUSE_TX) &&
          devHasCap(findKnownRazerDevice(activePid), DEV_RX_POLLING_PROXY);
     LeaveCriticalSection(&guard);
     return ok;

@@ -1089,7 +1089,7 @@ static int collectInto(Job *dst) {
         if (k == 2 && frameSyncLocksFps(&state.fs)) {
             marks[2] = 0; continue;
         }
-        if (k == 2 && choice(202) >= FPS_PRESET_COUNT) {
+        if (k == 2 && choice(202) >= fpsPresetCountForState(&state)) {
             /* Custom/Unlisted placeholder is read-only; do not block other edits or export. */
             continue;
         }

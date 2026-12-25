@@ -17,17 +17,17 @@ static const wchar_t *snapKeyName(int k) {
     case 1:  return tr(L"LOD Mode", L"静默高度模式");
     case 2:  return tr(L"Sensor FPS", L"传感器帧率");
     case 3:  return tr(L"Motion Sync", L"移动同步");
-    case 4:  return tr(L"Angle Snap", L"直线修正");
+    case 4:  return tr(L"CPI Downshift", L"静止降档");
     case 5:  return tr(L"Landing", L"着陆精度");
-    case 6:  return tr(L"Tilt", L"倾斜灵敏度");
+    case 6:  return tr(L"Angle Snap", L"直线修正");
     case 7:  return tr(L"Rotation", L"旋转角");
     case 8:  return tr(L"Sleep", L"休眠秒数");
     case 9:  return tr(L"Low Batt", L"低电阈值");
     case 10: return tr(L"Asym LOD", L"非对称静默高度");
     case 11: return tr(L"Dyn Sens", L"动态灵敏度");
-    case 12: return tr(L"Smooth", L"平滑滤波");
-    case 13: return tr(L"Ripple", L"抖动抑制");
-    case 14: return tr(L"Debounce", L"去抖模式");
+    case 12: return tr(L"Sensor Smooth", L"传感器平滑");
+    case 13: return tr(L"Rest Mode", L"静止休眠");
+    case 14: return tr(L"Receiver LED", L"接收器灯效");
     case 15: return tr(L"Deadzone", L"静止死区");
     case 16: return tr(L"HiDPI Smooth", L"高DPI平滑");
     default: return L"?";
@@ -413,6 +413,13 @@ static void snapFillDriftedToDraft(void) {
                 filled++;
             }
         } else if (v >= 0) {
+            int maxChoice = (int)SendMessageW(ui(id), CB_GETCOUNT, 0, 0);
+            if (i == 2 && frameSyncLocksFps(&state.fs)) continue;
+            if (i == 2 && v >= fpsPresetCountForState(&state)) continue;
+            if (i == 5 && v >= LANDING_PRESET_COUNT) continue;
+            if (i == 15 && v >= DEADZONE_PRESET_COUNT) continue;
+            if (i == 16 && v >= HIGHDPI_PRESET_COUNT) continue;
+            if (maxChoice > 0 && v >= maxChoice) continue;
             choose(id, v);
             marks[i] = 1;
             filled++;
