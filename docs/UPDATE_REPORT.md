@@ -51,7 +51,7 @@
 
 | PID | 设备名称 | 连接与供电 | 最高 DPI | 最高回报率与协议 | 接收器 LED / 高级 SPI 门控 |
 |---|---|---|---|---|---|
-| `0x00BE` | DeathAdder V4 Pro USB | USB 有线 / 双模锂电（支持充电状态） | 45,000 | 8000 Hz（原生 V2 协议，禁止回退旧写包） | 无接收器 LED；允许 0B:86 Livehook 探测 |
+| `0x00BE` | DeathAdder V4 Pro USB | USB 有线 / 双模锂电（支持充电状态） | 45,000 | 8000 Hz（原生 V2 协议，禁止回退旧写包） | 无接收器 LED；未开放 0B:86 Livehook（当前 DAV4 Pro 固件未含实时 SPI 桥接） |
 | `0x00BF` | DeathAdder V4 Pro Wireless | 2.4G 无线 / 锂电（支持电量与充电状态） | 45,000 | 8000 Hz（原生 V2 协议，禁止回退旧写包） | 支持接收器 LED；允许 0B:86 Livehook 探测 |
 | `0x00B2` | DeathAdder V3 | 纯 USB 有线（无电池） | 30,000 | 8000 Hz（原生 V2 协议，禁止回退旧写包） | 无接收器 LED；允许 0B:86 Livehook 探测 |
 | `0x00B6` | DeathAdder V3 Pro USB | USB 有线 / 双模锂电（支持充电状态） | 30,000 | 1000 Hz（自动探测 V2 / 经典协议） | 无接收器 LED；允许 0B:86 Livehook 探测 |
