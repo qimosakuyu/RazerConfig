@@ -529,7 +529,7 @@ static int verifyFinalApplySnapshot(Job *doneJob) {
 static void syncFpsComboIfUnlocked(void) {
     if (ui(202) && !frameSyncLocksFps(&state.fs) && state.hook == 1 && state.valid[2] && !marks[2]) {
         int prevRender = rendering; rendering = 1;
-        choose(202, state.value[2] >= 0 ? state.value[2] : FPS_PRESET_COUNT);
+        choose(202, state.value[2] >= 0 ? state.value[2] : fpsPresetCountForState(&state));
         rendering = prevRender;
     }
 }
@@ -798,7 +798,7 @@ static void handleControl(int id, int event) {
             marks[2] = 0;
             if (ui(202) && state.hook == 1 && state.valid[2]) {
                 int prevRender = rendering; rendering = 1;
-                choose(202, state.value[2] >= 0 ? state.value[2] : FPS_PRESET_COUNT);
+                choose(202, state.value[2] >= 0 ? state.value[2] : fpsPresetCountForState(&state));
                 rendering = prevRender;
             }
             inputsChanged();

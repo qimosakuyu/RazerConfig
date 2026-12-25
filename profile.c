@@ -105,10 +105,10 @@ static int parseProfileFile(const wchar_t *path, int *outVer, int *outCount, int
     if (curve250Seen) *curve250Seen = 0;
     if (nodesSeen) *nodesSeen = 0;
     if (!f) return 0;
-    if (fseek(f, 0, SEEK_END) == 0) {
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+    {
         long fsz = ftell(f);
-        if (fsz < 0 || fsz > 65536L) { fclose(f); return 0; }
-        fseek(f, 0, SEEK_SET);
+        if (fsz < 0 || fsz > 65536L || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return 0; }
     }
     if (!fgets(line, sizeof line, f)) { fclose(f); return 0; }
     len = strlen(line);

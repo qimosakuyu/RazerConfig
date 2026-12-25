@@ -113,6 +113,9 @@ static LRESULT CALLBACK vcCanvasProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             ReleaseCapture();
         }
         return 0;
+    case WM_CAPTURECHANGED:
+        vcDragging = 0;
+        return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(w, &ps);

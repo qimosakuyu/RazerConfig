@@ -1222,7 +1222,7 @@ int readCustomCurve(float pts[CURVE_POINTS])
         memset(a, 0, sizeof a);
         a[0] = 0; a[1] = 3; a[2] = CURVE_POINTS; a[3] = (Byte)start; a[4] = (Byte)chunk;
         if (!commandStatus(11, 0x93, a, 5 + chunk * 4, out, NULL)) return 0;
-        if (out[1] != 3 || out[2] != CURVE_POINTS || out[3] != (Byte)start || out[4] != (Byte)chunk) return 0;
+        if (out[0] != 0 || out[1] != 3 || out[2] != CURVE_POINTS || out[3] != (Byte)start || out[4] != (Byte)chunk) return 0;
         for (i = 0; i < chunk; i++) {
             float fv;
             memcpy(&fv, out + 5 + i * 4, 4);
