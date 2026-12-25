@@ -81,7 +81,7 @@ static struct {
 } api;
 
 static CRITICAL_SECTION guard;
-static LONG guardState;
+static volatile LONG guardState;
 static HANDLE active = INVALID_HANDLE_VALUE;
 static int activePid, activeTx = MOUSE_TX, activeMouseOnlineFlag, lastStatus = ST_IO_ERROR, deviceCount;
 static const RazerDeviceInfo *activeDev;
@@ -127,8 +127,9 @@ wchar_t deviceNames[DEVICE_LIMIT][128];
 wchar_t devicePaths[DEVICE_LIMIT][512];
 
 static void enterTransport(void) {
-    while (InterlockedCompareExchange(&guardState, 1, 0) == 1) Sleep(0);
-    if (guardState == 1) {
+    LONG prev;
+    while ((prev = InterlockedCompareExchange(&guardState, 1, 0)) == 1) Sleep(0);
+    if (prev == 0) {
         InitializeCriticalSection(&guard);
         InterlockedExchange(&guardState, 2);
     }

@@ -790,8 +790,7 @@ int writePollingChecked(int value, const PollingState *baseline)
                 return 1;
         }
         /* Semi-synced recovery: bump runtime to a neighbor rate so selector=1 commits to Flash. */
-        (void)setRateCode(0, 0, bump);
-        {
+        if (setRateCode(0, 0, bump)) {
             int bumpAck = setRateCode(0, 1, code);
             if (bumpAck) {
                 for (attempt = 0; attempt < 6; ++attempt) {
@@ -801,6 +800,8 @@ int writePollingChecked(int value, const PollingState *baseline)
                 }
             }
             restorePolling(&old, value, 1, bumpAck);
+        } else {
+            restorePolling(&old, value, 1, 0);
         }
         return 0;
     }
@@ -1106,7 +1107,9 @@ int readSetting(int key, int *v)
     }
     if (!commandStatus(7, key == 8 ? 0x83 : 0x81, a, key == 8 ? 2 : 1, out, NULL)) return 0;
     if (key == 8) {
-        *v = be16(out);
+        int sec = be16(out);
+        if (sec > SLEEP_MAX_SECONDS) return 0;
+        *v = sec;
     } else {
         int pct = (out[0] * 100 + 127) / 255;
         if (pct < BATTERY_LOW_MIN || pct > BATTERY_LOW_MAX) return 0;
