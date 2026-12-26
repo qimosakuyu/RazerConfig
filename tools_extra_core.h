@@ -56,7 +56,7 @@ static inline int snapReadStageAxis(const unsigned char table[38], int index, in
 
 static inline int snapshotCapture(
     SnapshotBaseline *dst,
-    int online,
+    int isOnline,
     int pid,
     int pairedPid,
     int isWireless,
@@ -75,7 +75,7 @@ static inline int snapshotCapture(
     int i, cnt;
     if (!dst) return 0;
     memset(dst, 0, sizeof(*dst));
-    if (!online) return 0;
+    if (!isOnline) return 0;
     dst->valid = 1;
     dst->pid = pid;
     dst->pairedPid = pairedPid;
@@ -104,7 +104,7 @@ static inline int snapshotCapture(
 
 static inline int snapshotCompare(
     const SnapshotBaseline *base,
-    int online,
+    int isOnline,
     int pid,
     int pairedPid,
     int stagesOK,
@@ -127,7 +127,7 @@ static inline int snapshotCompare(
         out->status = SNAP_DIFF_NONE;
         return out->status;
     }
-    if (!online) {
+    if (!isOnline) {
         out->status = SNAP_DIFF_OFFLINE;
         return out->status;
     }

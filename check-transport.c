@@ -152,7 +152,7 @@ int main(void) {
     api.get = simulatedGet;
 
     /* TXID isolation */
-    CHECK(MOUSE_TX != RECEIVER_TX && MOUSE_TX == 0x1f && RECEIVER_TX == 0xff);
+    { int mouseTx = MOUSE_TX, rxTx = RECEIVER_TX; CHECK(mouseTx != rxTx && mouseTx == 0x1f && rxTx == 0xff); }
 
     /* Wired 00C0 mouseVersion() succeeds; receiverVersion() refuses & sets lastStatus=0 */
     activePid = 0xc0; activeDev = lookupRazerDevice(0xc0); activeTx = MOUSE_TX;
@@ -349,8 +349,8 @@ int main(void) {
             BYTE badLen[3] = {1, 0, 0}, badOp[4] = {0, 0, 0, 0};
             BYTE wr[4] = {1, 0, 0x10, 0}, rd[4] = {2, 0, 0x10, 0};
             packets = 0; reply = 20;
-            CHECK(!commandStatus(11, 0x86, badLen, 3, out, &st) && packets == 0 && st == -1);
-            CHECK(!commandStatus(11, 0x86, badOp, 4, out, &st) && packets == 0 && st == -1);
+            CHECK(!commandStatus(11, 0x86, badLen, 3, out, &st) && packets == 0 && st == 5);
+            CHECK(!commandStatus(11, 0x86, badOp, 4, out, &st) && packets == 0 && st == 5);
             packets = 0; reply = 20;
             CHECK(!commandStatus(11, 0x86, wr, 4, out, &st) && packets == 1 && st == 1 && lastCommandStatus() == 1);
             packets = 0; reply = 20;

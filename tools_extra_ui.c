@@ -246,7 +246,7 @@ static void registerVirtualCenterCanvas(void) {
     wc.hInstance = GetModuleHandleW(NULL);
     wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32645));
     wc.lpszClassName = L"RazerVirtualCenterCanvas";
-    if (RegisterClassW(&wc)) vcCanvasRegistered = 1;
+    if (RegisterClassW(&wc) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS) vcCanvasRegistered = 1;
 }
 
 static void renderToolsExtra(void) {
@@ -408,6 +408,26 @@ static void snapFillDriftedToDraft(void) {
         } else if (i == 7 || i == 8 || i == 9) {
             integerText(id, v);
             marks[i] = 1;
+            filled++;
+        } else if (i == 1) {
+            if (v < 0 || v > 3 || (v == 3 && !state.hasAsymLod) || (state.spiPmw3389 && v == 1)) continue;
+            selectLodValue(v);
+            marks[1] = 1;
+            if (v == 3 && state.hasAsymLod) {
+                int tmpPair;
+                EnableWindow(ui(210), 1);
+                EnableWindow(ui(211), 1);
+                if (!valueFromUI(10, &tmpPair)) {
+                    if (snapBaseline.keyValid[10] && snapBaseline.keyVal[10] > 0)
+                        setLodPairUI(snapBaseline.keyVal[10] >> 8, snapBaseline.keyVal[10] & 255);
+                    else
+                        setLodPairUI(2, 1);
+                }
+                marks[10] = 1;
+            } else {
+                EnableWindow(ui(210), 0);
+                EnableWindow(ui(211), 0);
+            }
             filled++;
         } else if (i == 10) {
             if (state.hasAsymLod) {

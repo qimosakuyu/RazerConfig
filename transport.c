@@ -85,6 +85,7 @@ static volatile LONG guardState;
 static HANDLE active = INVALID_HANDLE_VALUE;
 static int activePid, activeTx = MOUSE_TX, activeMouseOnlineFlag, lastStatus = ST_IO_ERROR, deviceCount;
 static const RazerDeviceInfo *activeDev;
+static const RazerDeviceInfo *probeDev;
 static int proxySpiVerifiedPid = 0;
 static HANDLE proxySpiVerifiedHandle = INVALID_HANDLE_VALUE;
 static int proxySpiVerifiedTx = 0;
@@ -296,6 +297,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                            int len, BYTE *out, int *replyStatus, int dockBound) {
     BYTE t[REPORT_BYTES] = {0}, r[REPORT_BYTES];
     int attempt, poll, matched, readOnly;
+    int wireless = devHasCap(probeDev ? probeDev : activeDev, DEV_WIRELESS);
     if (replyStatus) *replyStatus = ST_IO_ERROR;
     /* Snapshot the payload first: a caller may reuse its reply buffer. */
     if (len > 0 && len <= ARG_BYTES && args) memcpy(t + 9, args, len);
@@ -356,6 +358,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
         } else if (len == 4 && t[9] == 0x12) {
             readOnly = 0;
         } else {
+            if (replyStatus) *replyStatus = 5;
             return 0;
         }
     }
@@ -376,14 +379,14 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
     t[2] = (BYTE)txid; t[6] = (BYTE)len; t[7] = (BYTE)cls; t[8] = (BYTE)cmd;
     t[89] = packetXor(t);
     for (attempt = 0; attempt < 3; ++attempt) {
-        int busyReply = 0, sawBusy = 0, lastMatched = 0, lastStatus = ST_IO_ERROR;
-        int maxPolls = devHasCap(activeDev, DEV_WIRELESS) ? 8 : 5;
+        int busyReply = 0, lastMatched = 0, attemptStatus = ST_IO_ERROR;
+        int maxPolls = wireless ? 8 : 5;
         if (replyStatus) *replyStatus = ST_IO_ERROR;
         if (!api.set(h, t, REPORT_BYTES)) {
             if (replyStatus) *replyStatus = ST_IO_ERROR;
             return 0;
         }
-        Sleep(devHasCap(activeDev, DEV_WIRELESS) ? (attempt ? 80 : 50) : (attempt ? 65 : 30));
+        Sleep(wireless ? (attempt ? 80 : 50) : (attempt ? 65 : 30));
         matched = 0;
         for (poll = 0; poll < maxPolls; ++poll) {
             memset(r, 0, sizeof(r));
@@ -394,7 +397,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
             matched = matches(r, t);
             if (matched) {
                 lastMatched = 1;
-                lastStatus = r[1];
+                attemptStatus = r[1];
                 if (replyStatus) *replyStatus = r[1];
             }
             if (matched && cls == 0x0b && cmd == 0x86 &&
@@ -405,7 +408,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                     return 0;
                 }
                 if (replyStatus) *replyStatus = 1;
-                lastStatus = 1;
+                attemptStatus = 1;
                 busyReply = 1;
                 break;
             }
@@ -442,20 +445,19 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                 if (replyStatus) *replyStatus = ST_IO_ERROR;
                 return 0;
             }
-            if (matched && (r[1] == 0 || r[1] == 1)) sawBusy = 1;
             /* Status 0 means firmware has not yet overwritten the echoed request frame. */
             if (matched && r[1] != 0 && r[1] != 1) break;
             if (poll + 1 < maxPolls) Sleep(15);
         }
         if (!lastMatched && replyStatus) *replyStatus = ST_IO_ERROR;
-        /* Standard Razer BUSY (status 1), in-flight status 0 (echoed frame not yet consumed on wireless/HyperPolling dongles),
-           or cross-talk sawBusy requires re-sending SetFeature for non-0B:86 commands (verified by Wave-2 tests). */
-        if ((lastMatched ? (lastStatus == 1 || lastStatus == 0) : sawBusy) && !(cls == 0x0b && cmd == 0x86)) busyReply = 1;
+        /* Standard Razer BUSY (status 1) or in-flight status 0 (echoed frame not yet consumed on wireless/HyperPolling dongles)
+           requires re-sending SetFeature for non-0B:86 commands (verified by Wave-2 tests). */
+        if (lastMatched && (attemptStatus == 1 || attemptStatus == 0) && !(cls == 0x0b && cmd == 0x86)) busyReply = 1;
         /* For 0B:86 sensor writes, never retry unless explicit 0xBB BUSY was returned inside the poll loop. */
         if (dockBound) break; /* Do not resend to a potentially different peer. */
         if (busyReply) continue;
         if (!readOnly) break;
-        if (lastMatched && lastStatus != 0 && lastStatus != 1 && lastStatus != 4) break;
+        if (lastMatched && attemptStatus != 0 && attemptStatus != 1 && attemptStatus != 4) break;
     }
     return 0;
 }
@@ -510,16 +512,20 @@ static int respondsOnTx(HANDLE h, int tx) {
 
 /* Auto-probe activeTx using 00:81 (with 00:87 fallback). Never uses 0xFF (RECEIVER_TX). */
 static int probeActiveTx(HANDLE h, const RazerDeviceInfo *dev, int *foundTx) {
-    int candidates[3], count, i;
+    int candidates[3], count, i, ok = 0;
+    const RazerDeviceInfo *prevProbe = probeDev;
+    probeDev = dev;
     count = buildTxCandidates(dev, candidates);
     for (i = 0; i < count; ++i) {
         int tx = candidates[i];
         if (respondsOnTx(h, tx)) {
             if (foundTx) *foundTx = tx;
-            return 1;
+            ok = 1;
+            break;
         }
     }
-    return 0;
+    probeDev = prevProbe;
+    return ok;
 }
 
 static int receiverResponds(HANDLE h) {
@@ -527,9 +533,13 @@ static int receiverResponds(HANDLE h) {
 }
 
 static int probeInterfaceRank(HANDLE h, const RazerDeviceInfo *dev) {
-    if (probeActiveTx(h, dev, NULL)) return 2;
-    if (devHasCap(dev, DEV_RECEIVER) && receiverResponds(h)) return 1;
-    return 0;
+    const RazerDeviceInfo *prevProbe = probeDev;
+    int rank = 0;
+    probeDev = dev;
+    if (probeActiveTx(h, dev, NULL)) rank = 2;
+    else if (devHasCap(dev, DEV_RECEIVER) && receiverResponds(h)) rank = 1;
+    probeDev = prevProbe;
+    return rank;
 }
 
 static void formatDisplayName(wchar_t out[128], int pid, const wchar_t *path) {
@@ -724,7 +734,9 @@ int bindDevice(int index) {
     if (h == INVALID_HANDLE_VALUE) goto done;
     pid = compatible(h);
     if (pid) {
+        const RazerDeviceInfo *prevProbe = probeDev;
         dev = lookupRazerDevice(pid);
+        probeDev = dev;
         if (probeActiveTx(h, dev, &tx)) {
             active = h;
             activePid = pid;
@@ -742,6 +754,7 @@ int bindDevice(int index) {
         } else {
             CloseHandle(h);
         }
+        probeDev = prevProbe;
     } else {
         CloseHandle(h);
     }

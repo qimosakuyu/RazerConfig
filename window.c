@@ -235,7 +235,7 @@ static void captureUnconfirmedDraft(const Job *doneJob) {
         int driftedSensor = doneJob->before.hook == 1 && doneJob->modeChanged && needsSensorHook(i) &&
                             doneJob->hasTarget[i] &&
                             (state.hook != 1 || !state.valid[i] || state.value[i] != doneJob->wantTarget[i]);
-        int activeMark = marks[i] && (i != 10 || choice(201) == 3);
+        int activeMark = marks[i] && (i != 10 || lodChoiceValue() == 3);
         if ((activeMark && !doneJob->succeeded[i]) || driftedSensor) {
             savedDraft.keepMarks[i] = 1;
             if (driftedSensor && !activeMark) {
@@ -243,6 +243,8 @@ static void captureUnconfirmedDraft(const Job *doneJob) {
             } else if (i == 0) {
                 int sel = choice(200);
                 savedDraft.keyVal[i] = sel >= 0 ? (int)SendMessageW(ui(200), CB_GETITEMDATA, sel, 0) : -1;
+            } else if (i == 1) {
+                savedDraft.keyVal[i] = lodChoiceValue();
             } else if (i == 10) {
                 int pair = 0;
                 savedDraft.keyVal[i] = valueFromUI(10, &pair) ? pair : -1;
@@ -350,12 +352,14 @@ static void restoreSavedDraftIfMatching(void) {
         marks[i] = 1;
         if (i == 7 || i == 8 || i == 9) SetWindowTextW(ui(keyToId(i)), savedDraft.editText[i - 7]);
         else if (i == 10 && state.hasAsymLod) {
-            choose(201, 3); marks[1] = 1;
+            selectLodValue(3); marks[1] = 1;
             if (savedDraft.keyVal[10] > 0) setLodPairUI(savedDraft.keyVal[10] >> 8, savedDraft.keyVal[10] & 255);
             else setLodPairUI(2, 1);
         }
         else if (i == 0) {
             if (savedDraft.keyVal[0] > 0) selectValue(0, savedDraft.keyVal[0], 1);
+        } else if (i == 1) {
+            if (savedDraft.keyVal[1] >= 0) selectLodValue(savedDraft.keyVal[1]);
         } else if (savedDraft.keyVal[i] >= 0) {
             choose(keyToId(i), savedDraft.keyVal[i]);
         }
@@ -391,8 +395,8 @@ static void restoreSavedDraftIfMatching(void) {
         memcpy(pendingCurve, savedDraft.keepCurve, sizeof pendingCurve);
         curveNodesFromTable(pendingCurve, pendingNodes);
     }
-    EnableWindow(ui(210), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
-    EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
+    EnableWindow(ui(210), isDeviceEditable() && state.valid[1] && state.hasAsymLod && lodChoiceValue() == 3);
+    EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && lodChoiceValue() == 3);
     rendering = 0;
     syncCurveControlsForMode();
     inputsChanged();
@@ -687,7 +691,7 @@ static void handleControl(int id, int event) {
         wchar_t fsMarginText[32], fsSpanText[32];
         GetWindowTextW(ui(602), fsMarginText, 32);
         GetWindowTextW(ui(603), fsSpanText, 32);
-        int i, pos[13], target = mapTarget, donor = mapDonor, layer = choice(510), active = pendingActive;
+        int i, pos[13], savedTarget = mapTarget, donor = mapDonor, layer = choice(510), active = pendingActive;
         wchar_t edits[13][32];
         int editIDs[] = {207, 208, 209, 420, 421, 422, 423, 424, 430, 431, 432, 433, 434};
         int keepLift = 0, keepLand = 0, hasKeepPair = (lodComboValue(210, &keepLift) && lodComboValue(211, &keepLand));
@@ -721,9 +725,9 @@ static void handleControl(int id, int event) {
             }
         }
         pendingActive = active; setStageCount(count);
-        EnableWindow(ui(210), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
-        EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && choice(201) == 3);
-        choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, target, 0); choose(513, donor);
+        EnableWindow(ui(210), isDeviceEditable() && state.valid[1] && state.hasAsymLod && lodChoiceValue() == 3);
+        EnableWindow(ui(211), isDeviceEditable() && state.valid[1] && state.hasAsymLod && lodChoiceValue() == 3);
+        choose(510, layer); maps(); SendMessageW(ui(511), LB_SETCURSEL, savedTarget, 0); choose(513, donor);
         rendering = 0; syncCurveControlsForMode(); inputsChanged();
         SetWindowTextW(root, offline ? tr(L"RazerConfig — Offline Preview", L"RazerConfig — 离线预览") : L"RazerConfig v1.0.8-rc2");
         status(offline ? tr(L"Offline preview", L"离线预览") : connectionStatus(job.wirelessNoReply));
@@ -805,7 +809,7 @@ static void handleControl(int id, int event) {
         }
         if (offline) {
             state.fs.targetMargin = (unsigned char)mrg; state.fs.pSpan = (unsigned char)sp;
-            if (m == 0) state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_LOCKED | FS_FLAG_ALLOW_8K);
+            if (m == 0) state.fs.flags &= (unsigned char)(~(unsigned)(FS_FLAG_ENABLE | FS_FLAG_LOCKED | FS_FLAG_ALLOW_8K) & 0xFFu);
             else if (m == 1) state.fs.flags = (unsigned char)((state.fs.flags & ~FS_FLAG_ALLOW_8K) | FS_FLAG_ENABLE | FS_FLAG_LOCKED);
             else state.fs.flags = (unsigned char)(state.fs.flags | FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K | FS_FLAG_LOCKED);
             renderFrameSync(); status(tr(L"Offline preview Frame Sync updated.", L"离线预览帧同步配置已更新。")); return;
@@ -815,7 +819,7 @@ static void handleControl(int id, int event) {
     if (id == 605 && event == BN_CLICKED) {
         if (!isDeviceEditable() || !state.fs.supported) return;
         if (offline) {
-            state.fs.flags &= (unsigned char)~(FS_FLAG_FAULT_LATCH | FS_FLAG_RESTORE_PENDING);
+            state.fs.flags &= (unsigned char)(~(unsigned)(FS_FLAG_FAULT_LATCH | FS_FLAG_RESTORE_PENDING) & 0xFFu);
             state.fs.p2pErrUs = 0; state.fs.adjustCnt = 0; state.fs.faultTotal = 0;
             renderFrameSync(); status(tr(L"Offline preview Frame Sync stats reset.", L"离线预览帧同步统计已清零。")); return;
         }
@@ -856,7 +860,7 @@ static void handleControl(int id, int event) {
         marks[key] = 1;
         if (id == 212) syncCurveControlsForMode();
         if (id == 201) {
-            int asym = state.hasAsymLod && choice(201) == 3;
+            int asym = state.hasAsymLod && lodChoiceValue() == 3;
             EnableWindow(ui(210), asym); EnableWindow(ui(211), asym);
             if (asym) {
                 int tmpPair;
@@ -1479,12 +1483,13 @@ static int traceRequested(const char *cmd) {
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int show) {
     WNDCLASSW wc = {0}; MSG msg; RECT rect; HWND w;
     int selftest = strstr(commandLine, "--selftest") != NULL;
-    HMODULE cc = LoadLibraryExW(L"comctl32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32); void (WINAPI *init)(void);
-    BOOL (WINAPI *aware)(void) = (void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware");
+    HMODULE cc = LoadLibraryExW(L"comctl32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32); void (WINAPI *init)(void) = NULL;
+    BOOL (WINAPI *aware)(void) = NULL;
     (void)prev;
+    loadProc(&aware, sizeof aware, GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware");
     if (aware) aware();
     if (!cc) return 2;
-    init = (void *)GetProcAddress(cc, "InitCommonControls");
+    loadProc(&init, sizeof init, cc, "InitCommonControls");
     if (!init) return 2;
     init();
     offline = selftest || strstr(commandLine, "--preview") != NULL;
@@ -1521,7 +1526,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         }
         {
             wchar_t label[112];
-            Snapshot prev = state;
+            Snapshot savedState = state;
             int wasOnline = online;
             online = 1;
             state.fwOK = 1; state.valid[0] = 1; state.value[0] = 1000;
@@ -1535,7 +1540,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
             state.value[0] = 500; state.rateStored = 500; clearChanges(); render();
             GetWindowTextW(ui(110), label, 112);
             if (!wcsstr(label, L"500") || wcsstr(label, tr(L"draft", L"草稿"))) return 213;
-            state = prev; online = wasOnline; clearChanges(); render();
+            state = savedState; online = wasOnline; clearChanges(); render();
         }
         if (!traceRequested("--zh --poll-log") || traceRequested("--poll-log-old") ||
             traceRequested("x--poll-log") || traceRequested("   ")) return 217;
@@ -1639,7 +1644,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 }
                 handleControl(103, BN_CLICKED);
                 /* Manual FPS preset (0..3) blocks enabling Frame Sync from OFF */
-                state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K);
+                state.fs.flags &= (unsigned char)(~(unsigned)(FS_FLAG_ENABLE | FS_FLAG_ALLOW_8K) & 0xFFu);
                 state.value[2] = 0; renderFrameSync();
                 if (!IsWindowEnabled(ui(202))) return 196;
                 choose(601, 1); integerText(602, 18); integerText(603, 6);
@@ -1683,7 +1688,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         /* P1-05 & P1-B: With Frame Sync OFF, DPI change resets FPS; drifted sensor target is preserved in draft */
         {
             unsigned char prevFsFlags = state.fs.flags;
-            state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING);
+            state.fs.flags &= (unsigned char)(~(unsigned)(FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING) & 0xFFu);
             if (!collect() || !job.stagesChanged || job.changed[2]) return 76;
             if (!reconcileSensorTargetsAfterModeChange(simulateResetFpsRead) || !job.changed[2] || job.desired[2] != 4) return 77;
             job.modeChanged = 1; job.failed = 1; state.value[2] = 6;
@@ -1725,7 +1730,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
         /* P1-B: Partial polling failure (runtime changed, persist failed) still preserves drifted sensor target when Frame Sync is OFF */
         {
             unsigned char prevFsFlags = state.fs.flags;
-            state.fs.flags &= (unsigned char)~(FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING);
+            state.fs.flags &= (unsigned char)(~(unsigned)(FS_FLAG_ENABLE | FS_FLAG_RESTORE_PENDING) & 0xFFu);
             choose(200, 6); handleControl(200, CBN_SELCHANGE); /* 8000 Hz */
             if (!collect() || !job.changed[0] || job.stagesChanged || !job.hasTarget[2]) return 93;
             job.modeChanged = 1; job.failed = 1; job.succeeded[0] = 0; state.value[2] = 6;
@@ -2138,14 +2143,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 clearChanges();
             }
             {
-                SavedDraft prev=savedDraft;
+                SavedDraft savedPrevDraft = savedDraft;
                 choose(200,1); marks[0]=1;
                 if (!collect()) return 224;
                 captureUnconfirmedDraft(&job);
                 state.polling.pairedPid=0xe3;
                 clearChanges(); render(); restoreSavedDraftIfMatching();
                 if (marks[0] || choice(200)!=3) return 225;
-                savedDraft=prev;
+                savedDraft = savedPrevDraft;
             }
             state.valid[0]=0; state.polling.pairedPid=0; render();
             if (IsWindowEnabled(ui(200))) return 223;
@@ -2234,6 +2239,48 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
                 clearChanges(); render(); restoreSavedDraftIfMatching();
                 if (marks[10]) { savedDraft = prevD; return 246; }
                 savedDraft = prevD;
+            }
+            /* P2-07 PMW3389 (0x0078): LOD combo omits Medium, maps High -> 2 */
+            {
+                int lodV = -1;
+                applyDeviceCapsForPid(&state, 0x0078);
+                state.valid[1] = 1; state.value[1] = 2; state.valid[10] = 0; state.hasAsymLod = 0;
+                clearChanges(); render();
+                if (SendMessageW(ui(201), CB_GETCOUNT, 0, 0) != 2 || choice(201) != 1 ||
+                    !valueFromUI(1, &lodV) || lodV != 2) return 247;
+            }
+            /* P2-05 snapFillDriftedToDraft: LOD mode drift back to Asymmetric enables 210/211 & marks[10] */
+            {
+                state = savedLod;
+                applyDeviceCapsForPid(&state, 0x00C1);
+                state.valid[1] = 1; state.value[1] = 3; state.valid[10] = 1; state.value[10] = (12 << 8) | 6;
+                state.hasAsymLod = 1;
+                clearChanges(); render();
+                handleControl(700, BN_CLICKED);
+                state.value[1] = 0;
+                clearChanges(); render();
+                handleControl(702, BN_CLICKED);
+                if (!marks[1] || !marks[10] || !IsWindowEnabled(ui(210)) || !IsWindowEnabled(ui(211)) ||
+                    !collect() || !job.changed[10]) return 248;
+                handleControl(703, BN_CLICKED);
+            }
+            /* P2-06 SensorFamily cross-sensor import skips keys 2/5/15 cleanly */
+            if (GetTempPathW(MAX_PATH, tmpDir) > 0) {
+                formatArray(rzpPath, L"%lsrazer_p2_fam_test.rzp", tmpDir);
+                fp = _wfopen(rzpPath, L"wb");
+                if (fp) {
+                    fprintf(fp, "RazerProfile 2\nStages 0 0\nSensorFamily gen3\nSetting 2 1\nSetting 5 1\nSetting 15 0\nSetting 8 420\n");
+                    fclose(fp);
+                    state = savedLod;
+                    state.fs.flags = 0; state.fs.uncertain = 0;
+                    clearChanges(); render();
+                    sk = 0; skOpt = 0;
+                    if (importProfileFromFile(rzpPath, &sk, &skOpt) != 1 || !skOpt ||
+                        marks[2] || marks[5] || marks[15] || !marks[8]) {
+                        DeleteFileW(rzpPath); return 249;
+                    }
+                    DeleteFileW(rzpPath);
+                }
             }
             state = savedLod; clearChanges(); render();
         }
