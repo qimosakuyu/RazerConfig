@@ -18,6 +18,7 @@
 #define DEV_SPI_PAW3399      (1u << 10) /* Verified PAW3399 (Focus+ 20K): 0D:48 Motion Sync, 00:40 Rest Disable, 07:42 FPS. */
 #define DEV_SPI_FOCUSX26K    (1u << 11) /* Verified Focus X 26K (PAW3395-family): 00:40 Rest Disable, 07:42+06:62 FPS. */
 #define DEV_ASYM_LOD_26      (1u << 12) /* Verified 26-level Focus Pro / Focus X 33K asymmetric LOD (0B:05/85). */
+#define DEV_SPI_PMW3389      (1u << 13) /* Verified PMW3389 (5G 16K, bank=0 single-page): 0x10 Rest, 0x11 Angle_Tune, 0x42 Angle_Snap, 0x63 LOD. */
 
 /* Polling-rate protocol strategy (orthogonal to maxPollingHz). */
 enum {

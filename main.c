@@ -33,7 +33,7 @@ typedef struct {
     int rxSlots, rxSlotVerOK;
     int activeStage, activeStageOK, rateStored, rateStoredOK;
     PollingState polling;
-    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiPaw3399, spiFocusX26k, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
+    int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiPaw3399, spiFocusX26k, spiPmw3389, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
     int hook;
     FrameSyncInfo fs;
     AuthFingerprintInfo auth;
@@ -131,6 +131,7 @@ static int deviceAllowsSensorKey(const Snapshot *s, int k) {
     if (s->spiAllowed) return 1;
     if (s->spiPaw3399) return k == 2 || k == 3 || k == 13;
     if (s->spiFocusX26k) return k == 2 || k == 13;
+    if (s->spiPmw3389) return k == 13;
     return 0;
 }
 
@@ -159,6 +160,7 @@ static void applyDeviceCapsForPid(Snapshot *s, int pid) {
     s->spiAllowed = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_ALLOW);
     s->spiPaw3399 = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_PAW3399);
     s->spiFocusX26k = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_FOCUSX26K);
+    s->spiPmw3389 = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_PMW3389);
 }
 
 static int currentMaxDpi(void) {
@@ -232,9 +234,9 @@ static void readAll(Snapshot *s) {
     if (devHasCap(findKnownRazerDevice(s->pid), DEV_POLL_ONLY)) return;
     s->stagesOK = readStagesEx(s->table, &s->hasDpiStages);
     if (s->stagesOK && s->hasDpiStages) s->activeStageOK = readActiveStage(&s->activeStage);
-    s->hook = (s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k || s->isRxPollingProxy) ? probeSensorHook() : 0;
+    s->hook = (s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k || s->spiPmw3389 || s->isRxPollingProxy) ? probeSensorHook() : 0;
     if (s->isRxPollingProxy && s->hook == 1) s->spiAllowed = 1;
-    if ((s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k) && s->hook == 1) {
+    if ((s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k || s->spiPmw3389) && s->hook == 1) {
         if (s->spiAllowed) refreshFs(&s->fs);
         readAuthFingerprint(&s->auth);
     }

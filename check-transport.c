@@ -453,6 +453,26 @@ int main(void) {
                     packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, fps2W, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
                 }
             }
+            /* PMW3389 (DEV_SPI_PMW3389, 0x0078): bank=0 reg<0x7F op in {1,2,3,4,0x1F}, op=2 requires val==0 */
+            {
+                BYTE pW[4] = {1, 0, 0x11, 0x05}, pR[4] = {2, 0, 0x11, 0}, pClr[4] = {3, 0, 0, 0}, pQry[4] = {4, 0, 0, 0};
+                BYTE badBank[4] = {2, 13, 0x48, 0}, badReg[4] = {2, 0, 0x7F, 0}, badVal[4] = {2, 0, 0x11, 1};
+                BYTE authQ[17] = {0x1F};
+                activePid = 0x0078; activeDev = lookupRazerDevice(activePid);
+                packets = 0; reply = 0;
+                CHECK(!commandStatus(11, 0x86, badBank, 4, out, &st) && packets == 0 && st == 5);
+                CHECK(!commandStatus(11, 0x86, badReg, 4, out, &st) && packets == 0 && st == 5);
+                CHECK(!commandStatus(11, 0x86, badVal, 4, out, &st) && packets == 0 && st == 5);
+                CHECK(!commandStatus(11, 0x86, fsSet, 6, out, &st) && packets == 0 && st == 5);
+                CHECK(!commandStatus(11, 0x86, fsGet, 25, out, &st) && packets == 0 && st == 5);
+                CHECK(!commandStatus(11, 0x86, fsRst, 4, out, &st) && packets == 0 && st == 5);
+                packets = 0; reply = 0; CHECK(probeSensorHook() == 1 && sent[10] == 0 && sent[11] == 0x11);
+                packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, pW, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+                packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, pR, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+                packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, pClr, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+                packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, pQry, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+                packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, authQ, 17, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
+            }
             activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
         }
 

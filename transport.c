@@ -313,7 +313,8 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                          len == 4 && t[9] == 2 && t[10] == 13 && t[11] == 0x48;
         int paw3399Spi = devHasCap(spiDev, DEV_SPI_PAW3399);
         int focusXSpi = devHasCap(spiDev, DEV_SPI_FOCUSX26K);
-        if (!spiDev || (!fullSpi && !proxyProbe && !paw3399Spi && !focusXSpi)) {
+        int pmw3389Spi = devHasCap(spiDev, DEV_SPI_PMW3389);
+        if (!spiDev || (!fullSpi && !proxyProbe && !paw3399Spi && !focusXSpi && !pmw3389Spi)) {
             if (replyStatus) *replyStatus = 5;
             return 0;
         }
@@ -323,7 +324,13 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
             readOnly = 1;
         } else if (!fullSpi) {
             int allowedReg = 0;
-            if (len == 4 && (t[9] == 1 || t[9] == 2)) {
+            if (pmw3389Spi) {
+                if (len == 4 && (t[9] == 3 || t[9] == 4)) {
+                    allowedReg = (t[10] == 0 && t[11] == 0 && t[12] == 0);
+                } else if (len == 4 && (t[9] == 1 || t[9] == 2)) {
+                    allowedReg = (t[10] == 0 && t[11] < 0x7F && (t[9] == 1 || t[12] == 0));
+                }
+            } else if (len == 4 && (t[9] == 1 || t[9] == 2)) {
                 if (paw3399Spi) {
                     allowedReg = (t[10] == 13 && t[11] == 0x48) ||
                                  (t[10] == 0  && t[11] == 0x40) ||
@@ -338,7 +345,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                 if (replyStatus) *replyStatus = 5;
                 return 0;
             }
-            readOnly = t[9] == 2;
+            readOnly = (t[9] == 2 || t[9] == 4);
         } else if (len == 4 && (t[9] == 1 || t[9] == 2)) {
             readOnly = t[9] == 2;
         } else if (len == 6 && t[9] == 0x10) {
@@ -644,6 +651,8 @@ int probeSensorHook(void) {
     isProxy = devHasCap(dev, DEV_RX_POLLING_PROXY);
     if (devHasCap(dev, DEV_SPI_FOCUSX26K)) {
         args[1] = 0; args[2] = 0x40;
+    } else if (devHasCap(dev, DEV_SPI_PMW3389)) {
+        args[1] = 0; args[2] = 0x11;
     }
     tx = activeTx ? activeTx : MOUSE_TX;
     if (isProxy) proxyProbeInFlight = 1;
