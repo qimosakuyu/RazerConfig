@@ -18,7 +18,7 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 
 ### v1.0.7 正式版更新（Tier-3 传感器原生白名单、00B3/00A4 权限收口与安全加固）
 
-**本版本在整合此前全部回报率与配置安全加固的基础上，新增 Tier-3 传感器白名单并收紧共享 8K 接收器默认 SPI 权限。** 普通设置原厂固件开箱即用，无需刷机；部分机型与实验性仅回报率路由尚未完成全量实体鼠标复测。请确认窗口标题含 **RazerConfig v1.0.7**。
+**本版本在整合此前全部回报率与配置安全加固的基础上，新增 Tier-3 传感器白名单并收紧共享 8K 接收器默认 SPI 权限。** 普通设置原厂固件开箱即用，无需刷机；部分机型与实验性仅回报率路由尚未完成全量实体鼠标复测。请确认窗口标题含 **RazerConfig v1.0.7**（正式版）或 **RazerConfig v1.0.8-rc2**（当前预发布版）。
 
 - **配置备份、导入、草稿与系统加载安全加固（P1-01/02/03 & P2-01/02/03 & P2-A/B）**：覆盖已有有效 `.rzp`/`.v3p` 备份时若当前快照缺失字段或跨低配机型则拒覆保原件；导入新配置后仅保留真正休眠草稿（含帧同步锁帧率与底座 `pairedPid` 隔离），防旧草稿刷新复活；全跳过与零字段空配置不再清空当前未保存编辑；封堵 `-1` 非法值导入校验绕过；静止死区（`220`）与高 DPI 平滑（`221`）新增「未收录 / 保持原值」只读占位项；`setupapi.dll` 与 `comctl32.dll` 统一锁定仅从 System32 加载，并补齐按键映射两层数量一致性校验与全 17 键离线回归。
 
@@ -227,3 +227,11 @@ This project respects third-party intellectual property and trademark rights. If
 - 文件：RazerConfig.exe（320,512 字节，AMD64 免安装单文件）
 - SHA-256：05A844A4F62F1621C9092F9D2DA0F8FB46F73A1E4414AA25E10BE7036E9C10EA
 - 离线验收：check-settings 4620/4620、check-transport 274/274、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。
+
+<!-- LEGAL-NOTICE:START -->
+## 安全红线与免责声明 / Safety Redline & Disclaimer
+- **使用前自检 / Pre-Use Check**：修改底层寄存器前请先导出配置备份；知晓非官方工具可能影响保修，风险自担。
+- **非官方与零原厂二进制 / Non-Affiliation & No Binaries**：独立社区研究项目，与 Razer Inc. 及 PixArt Imaging 无隶属关系，不含亦不分发任何受版权保护的原厂固件镜像；依据本仓 [LICENSE](LICENSE)（非商用许可）按原样（AS-IS）提供，反作弊与赛事合规由用户自负。
+- **免费防骗 / Free & Anti-Scam**：完整源码与脚本均在 GitHub 免费获取，严禁商用与二手平台付费倒卖；作者不提供付费售后，请警惕二次打包篡改。
+- **权利人通道与完整条款 / Contact & Full Terms**：权利人如有异议请通过 [GitHub Issues](https://github.com/qimosakuyu/RazerConfig/issues) 联系核实处理；完整条款见 [DISCLAIMER.md](https://github.com/qimosakuyu/qimosakuyu/blob/main/DISCLAIMER.md)。
+<!-- LEGAL-NOTICE:END -->

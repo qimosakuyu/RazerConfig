@@ -1135,6 +1135,8 @@ int main(void) {
         }
         pid = 0x00C1;
     }
+    /* L3 unknown-PID safety cap regression */
+    CHECK(lookupRazerDevice(0xFFFF)->maxDpi == 16000);
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
     return 0;
 }
