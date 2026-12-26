@@ -72,7 +72,7 @@
 
 ### 2.8.1 动态降频抑制 / CPI Downshift Disable（`05:44` bit6，PAW3950 专属）
 - **默认（bit6=0）vs 关闭降频（bit6=1，掩码 `0x40`）**: 禁止 PAW3950 在低速微动时自动下调内部跟踪倍率，消除极慢速微调准星时的“发肉感”，让慢拉与快甩手感一致。RazerConfig 对所有位域寄存器（`0D:48` bit0、`05:44` bit6、`06:6B` 掩码 `0x3F`、`0D:4F` 掩码 `0x83`、`00:40` bit7）均执行按位读改写（RMW），安全保留其余原厂位（例如炼狱蝰蛇 V3 有线版 `05:44=0x45` 的低位 `0x05`）。
-- **重要边界（炼狱蝰蛇 V4 Pro · `00BE/00BF`）**: 虽然 `devices.c` 已为 `00BE/00BF` 预留 `DEV_SPI_ALLOW` 标志，但 `DeathAdderV4ProFirmwareTools` 当前仅提供离线 SUIT 补丁、**暂不含 `0B:86` 实时 SPI 钩子**，因此上述 8 项实时 SPI 调参暂不适用于炼狱蝰蛇 V4 Pro。
+- **重要边界（炼狱蝰蛇 V4 Pro · `00BE/00BF`）**: `DeathAdderV4ProFirmwareTools` 当前仅提供离线 SUIT 补丁、**不含 `0B:86` 实时 SPI 钩子**，且 `devices.c` 未对 `00BE/00BF` 开放 `DEV_SPI_ALLOW`，因此上述 8 项实时 SPI 调参暂不适用于炼狱蝰蛇 V4 Pro。
 
 ### 2.8.2 落地响应 / Landing Response（`0C:4D + 18:54`，PAW3950 专属 4 档）
 - **全部可选档位**: **6.25 ms 极短（`0x02/0x02`）**、**12.5 ms 适中（`0x04/0x04`）**、**450 ms 原厂（`0x90/0x90`）**、**固件高 CPI（`0x10/0x10`）**。
@@ -118,9 +118,9 @@
 
 - **开了有什么用（ON）**: 使用多套配置档与 --selftest：不同游戏一键切换整套参数，并可随时导出诊断日志排查通信问题。
 - **关了有什么用（OFF）**: 单配置即开即用：改完直接关闭软件，零后台常驻进程、零内存占用。
-- **专业术语说明**: 纯 Win32 C 单文件架构（约 230KB，无 .NET/Electron/常驻服务），支持本地配置持久化与无硬件离线自检（--selftest --zh / --en）。
-- **大白话说明**: 整个驱动就是一个两百多 KB 的小单文件，不装雷云、不开后台服务、不占内存。调完直接关掉就行，也能存几套方案给不同游戏切着用。
-- **English Guide**: **Zero-Bloat Standalone EXE (~230 KB):** Pure Win32 C with no background daemon, no telemetry, multi-profile save/load, and built-in offline diagnostics (--selftest).
+- **专业术语说明**: 纯 Win32 C 单文件架构（约 315 KB，无 .NET/Electron/常驻服务），支持本地配置持久化与无硬件离线自检（--selftest --zh / --en）。
+- **大白话说明**: 整个驱动就是一个三百多 KB 的小单文件，不装雷云、不开后台服务、不占内存。调完直接关掉就行，也能存几套方案给不同游戏切着用。
+- **English Guide**: **Zero-Bloat Standalone EXE (~315 KB):** Pure Win32 C with no background daemon, no telemetry, multi-profile save/load, and built-in offline diagnostics (--selftest).
 
 ## 3. 使用说明与安全回滚 / Usage & Safe Rollback Guide
 

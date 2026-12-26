@@ -453,10 +453,10 @@ int main(void) {
                     packets = 0; reply = 0; CHECK(commandStatus(11, 0x86, fps2W, 4, out, &st) && packets == 1 && st == 2 && out[0] == 0xaa);
                 }
             }
-            /* PMW3389 (DEV_SPI_PMW3389, 0x0078): bank=0 reg<0x7F op in {1,2,3,4,0x1F}, op=2 requires val==0 */
+            /* PMW3389 (DEV_SPI_PMW3389, 0x0078): bank=0 reg in {0x10,0x11,0x42,0x63}, op in {1,2,3,4,0x1F}, op=2 requires val==0 */
             {
                 BYTE pW[4] = {1, 0, 0x11, 0x05}, pR[4] = {2, 0, 0x11, 0}, pClr[4] = {3, 0, 0, 0}, pQry[4] = {4, 0, 0, 0};
-                BYTE badBank[4] = {2, 13, 0x48, 0}, badReg[4] = {2, 0, 0x7F, 0}, badVal[4] = {2, 0, 0x11, 1};
+                BYTE badBank[4] = {2, 13, 0x48, 0}, badReg[4] = {2, 0, 0x20, 0}, badVal[4] = {2, 0, 0x11, 1};
                 BYTE authQ[17] = {0x1F};
                 activePid = 0x0078; activeDev = lookupRazerDevice(activePid);
                 packets = 0; reply = 0;
