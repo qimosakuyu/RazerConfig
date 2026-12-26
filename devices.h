@@ -1,4 +1,4 @@
-﻿#ifndef RAZER_CONFIG_DEVICES_H
+#ifndef RAZER_CONFIG_DEVICES_H
 #define RAZER_CONFIG_DEVICES_H
 
 #include <string.h>

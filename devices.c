@@ -1,4 +1,4 @@
-﻿#include "devices.h"
+#include "devices.h"
 #include <stddef.h>
 
 /* Shorthand cap combinations for readability (keeps table compact and auditable). */

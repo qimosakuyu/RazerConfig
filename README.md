@@ -1,6 +1,6 @@
 # RazerConfig · Universal Razer Mouse Configuration Tool
 
-**Windows x64 · 公开正式版 v1.0.7** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperV3ProFirmwareTools/releases/tag/v1.17.00-r3c)
+**Windows x64 · 公开正式版 v1.0.7** | [下载 / Download](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) · [预发布 / Pre-release v1.0.8-rc2](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.8-rc2) · [毒蝰 V3 Pro 实验性帧同步 / Experimental Frame Sync](https://github.com/qimosakuyu/ViperV3ProFirmwareTools/releases/tag/v1.17.00-r3c)
 
 ![RazerConfig Preview](assets/preview.png)
 

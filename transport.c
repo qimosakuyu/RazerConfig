@@ -447,10 +447,10 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
             if (poll + 1 < maxPolls) Sleep(15);
         }
         if (!lastMatched && replyStatus) *replyStatus = ST_IO_ERROR;
-        /* Standard Razer BUSY (status 1) or in-flight status 0 on wireless/HyperPolling dongles requires re-sending SetFeature. */
+        /* Standard Razer BUSY (status 1), in-flight status 0 (echoed frame not yet consumed on wireless/HyperPolling dongles),
+           or cross-talk sawBusy requires re-sending SetFeature for non-0B:86 commands (verified by Wave-2 tests). */
         if ((lastMatched ? (lastStatus == 1 || lastStatus == 0) : sawBusy) && !(cls == 0x0b && cmd == 0x86)) busyReply = 1;
-        /* For writes, ONLY retry when this exact attempt returned explicit BUSY
-           (proving the write did not execute). Any timeout/unknown stops immediately. */
+        /* For 0B:86 sensor writes, never retry unless explicit 0xBB BUSY was returned inside the poll loop. */
         if (dockBound) break; /* Do not resend to a potentially different peer. */
         if (busyReply) continue;
         if (!readOnly) break;
