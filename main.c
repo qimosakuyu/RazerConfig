@@ -131,7 +131,7 @@ static int deviceAllowsSensorKey(const Snapshot *s, int k) {
     if (s->spiAllowed) return 1;
     if (s->spiPaw3399) return k == 2 || k == 3 || k == 13;
     if (s->spiFocusX26k) return k == 2 || k == 13;
-    if (s->spiPmw3389) return k == 13;
+    if (s->spiPmw3389) return k == 12 || k == 13;
     return 0;
 }
 
@@ -140,6 +140,7 @@ static void readAvailableSettings(Snapshot *s, int (*reader)(int, int *), int fi
     for (k = firstKey; k < KEYS; k++) {
         if (k == 14 && !s->hasRxLed) { s->valid[k] = 0; continue; }
         if ((k == 8 || k == 9) && !s->isWireless && !s->hasBattery) { s->valid[k] = 0; continue; }
+        if (s->spiPmw3389 && (k == 1 || k == 7) && s->hook != 1) { s->valid[k] = 0; continue; }
         if (needsSensorHook(k) && !deviceAllowsSensorKey(s, k)) { s->valid[k] = 0; continue; }
         s->valid[k] = (!needsSensorHook(k) || s->hook == 1) && reader(k, &s->value[k]);
     }
@@ -1010,7 +1011,7 @@ static void clearLodPairUI(void) {
 
 static int valueFromUI(int k, int *v) {
     int n, land;
-    if (k == 7) return number(207, -44, 44, v);
+    if (k == 7) return number(207, state.spiPmw3389 ? -30 : -44, state.spiPmw3389 ? 30 : 44, v);
     if (k == 8) return number(208, 0, SLEEP_MAX_SECONDS, v);
     if (k == 9) return number(209, 5, 100, v);
     if (k == 10) {
@@ -1019,6 +1020,7 @@ static int valueFromUI(int k, int *v) {
     }
     n = choice(keyToId(k));
     if (n < 0) return 0;
+    if (k == 1 && state.spiPmw3389 && n == 1) return 0;
     if (k == 2 && n >= fpsPresetCountForState(&state)) return 0;
     if (k == 5 && n >= LANDING_PRESET_COUNT) return 0;
     if (k == 15 && n >= DEADZONE_PRESET_COUNT) return 0;

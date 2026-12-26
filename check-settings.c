@@ -996,9 +996,9 @@ int main(void) {
         CHECK(writeSetting(7, -15) && reg[0][0x11] == 0xF1 && readSetting(7, &tv) && tv == -15);
         CHECK(writeSetting(7, 30) && reg[0][0x11] == 0x1E && readSetting(7, &tv) && tv == 30);
         CHECK(!writeSetting(7, -31) && !writeSetting(7, 31));
-        CHECK(readSetting(6, &tv) && tv == 0);
-        CHECK(writeSetting(6, 1) && reg[0][0x42] == 0x80 && readSetting(6, &tv) && tv == 1);
-        CHECK(writeSetting(6, 0) && reg[0][0x42] == 0x00 && readSetting(6, &tv) && tv == 0);
+        CHECK(readSetting(12, &tv) && tv == 0);
+        CHECK(writeSetting(12, 1) && reg[0][0x42] == 0x80 && readSetting(12, &tv) && tv == 1);
+        CHECK(writeSetting(12, 0) && reg[0][0x42] == 0x00 && readSetting(12, &tv) && tv == 0);
         CHECK(readSetting(1, &tv) && tv == 0);
         CHECK(writeSetting(1, 2) && reg[0][0x63] == 0x03 && readSetting(1, &tv) && tv == 2);
         CHECK(!writeSetting(1, 1));
@@ -1007,7 +1007,7 @@ int main(void) {
             AuthFingerprintInfo af4;
             CHECK(readAuthFingerprint(&af4) && af4.verified == 1 && strcmp(af4.author, "qimosakuyu") == 0);
         }
-        CHECK(!readSetting(2, &tv) && !readSetting(3, &tv) && !readSetting(4, &tv) && !readSetting(5, &tv) && !readSetting(12, &tv) && !readSetting(15, &tv) && !readSetting(16, &tv));
+        CHECK(!readSetting(2, &tv) && !readSetting(3, &tv) && !readSetting(4, &tv) && !readSetting(5, &tv) && !readSetting(15, &tv) && !readSetting(16, &tv));
         CHECK(!writeFrameSyncConfig(1, 18, 6, 0));
     }
     pid = 0x00E5;

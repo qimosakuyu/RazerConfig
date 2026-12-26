@@ -330,7 +330,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                 } else if (len == 4 && (t[9] == 1 || t[9] == 2)) {
                     allowedReg = (t[10] == 0 && t[11] < 0x7F && (t[9] == 1 || t[12] == 0));
                 }
-            } else if (len == 4 && (t[9] == 1 || t[9] == 2)) {
+            } else if (len == 4 && (t[9] == 1 || (t[9] == 2 && t[12] == 0))) {
                 if (paw3399Spi) {
                     allowedReg = (t[10] == 13 && t[11] == 0x48) ||
                                  (t[10] == 0  && t[11] == 0x40) ||
