@@ -16,9 +16,9 @@ static const wchar_t *snapKeyName(int k) {
     case 0:  return tr(L"Polling", L"回报率");
     case 1:  return tr(L"LOD Mode", L"静默高度模式");
     case 2:  return tr(L"Sensor FPS", L"传感器帧率");
-    case 3:  return tr(L"Motion Sync", L"移动同步");
-    case 4:  return tr(L"CPI Downshift", L"静止降档");
-    case 5:  return tr(L"Landing", L"着陆精度");
+    case 3:  return tr(L"Motion Sync", L"动作同步");
+    case 4:  return tr(L"CPI Downshift", L"CPI 降档");
+    case 5:  return tr(L"Landing Smooth", L"落地平滑");
     case 6:  return tr(L"Angle Snap", L"直线修正");
     case 7:  return tr(L"Rotation", L"旋转角");
     case 8:  return tr(L"Sleep", L"休眠秒数");
@@ -26,7 +26,7 @@ static const wchar_t *snapKeyName(int k) {
     case 10: return tr(L"Asym LOD", L"非对称静默高度");
     case 11: return tr(L"Dyn Sens", L"动态灵敏度");
     case 12: return tr(L"Sensor Smooth", L"传感器平滑");
-    case 13: return tr(L"Rest Mode", L"静止休眠");
+    case 13: return tr(L"Prevent Sleep", L"禁止传感器休眠");
     case 14: return tr(L"Receiver LED", L"接收器灯效");
     case 15: return tr(L"Deadzone", L"静止死区");
     case 16: return tr(L"HiDPI Smooth", L"高DPI平滑");
@@ -289,12 +289,12 @@ static void renderToolsExtra(void) {
             L"检测到唤醒漂移：%d 项漂移，%d 项未读回（PID 0x%04X）。\n漂移项："),
             snapLastReport.driftedCount, snapLastReport.missingCount, snapBaseline.pid);
         if (snapLastReport.stageCountDrifted) {
-            appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(L"StageCount", L"档位数"));
+            appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(L"Stage Count", L"档位数"));
             shown++;
         }
         if (snapLastReport.activeStageDrifted) {
             if (shown++) appendWide(buf, sizeof(buf) / sizeof(buf[0]), L", ");
-            appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(L"ActiveStage", L"当前档位"));
+            appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(L"Active Stage", L"当前档位"));
         }
         for (i = 0; i < SNAP_STAGES; i++) {
             if (!snapLastReport.stageDrifted[i]) continue;
@@ -313,7 +313,7 @@ static void renderToolsExtra(void) {
         }
         if (snapLastReport.fsDrifted) {
             if (shown++) appendWide(buf, sizeof(buf) / sizeof(buf[0]), L", ");
-            appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(L"FrameSync(manual)", L"帧同步(请去帧同步页核对)"));
+            appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(L"Frame Sync (manual)", L"帧同步（请去帧同步页核对）"));
         }
         appendWide(buf, sizeof(buf) / sizeof(buf[0]), tr(
             L"\nClick \"Fill Drifted to Draft\" then review & click APPLY.",
