@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { DONE = WM_APP + 1, TABGET = 0x130B, TBSETPOS = WM_USER + 5, TBPOS = WM_USER, TIMER_WATCH = 11 };
+enum { DONE = WM_APP + 1, TABGET = 0x130B, TBSETPOS = WM_USER + 5, TBPOS = WM_USER, TIMER_WATCH = 12 };
 enum Action { SCAN, OPEN_DEVICE, APPLY_CONFIG, MAPPING, FS_APPLY, FS_RESET, FS_REFRESH };
 
 static void formatWide(wchar_t *out, size_t count, const wchar_t *fmt, ...) {
@@ -212,7 +212,7 @@ static void readAll(Snapshot *s) {
         if (s->hasReceiver) readReceiverInfo(s);
         return;
     }
-    if (s->isWireless || s->hasBattery) {
+    if (s->hasBattery && !devHasCap(findKnownRazerDevice(s->pid), DEV_POLL_ONLY)) {
         unsigned char args[4] = {0}, reply[80];
         if (command(7, 0x80, args, 2, reply)) s->battery = (reply[1] * 100 + 127) / 255;
         if (!s->isDryCell) readCharging(&s->charge);

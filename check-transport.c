@@ -74,6 +74,12 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
         r[1] = 3;
         r[6] = 1;
         r[9] = 0xbb;
+    } else if (reply == 91) {
+        /* L3-seal regression: truncated 07:95 (r[6]=2 < 3) */
+        r[1] = 2; r[6] = 2; r[9] = 2;
+    } else if (reply == 92) {
+        /* L3-seal regression: truncated 02:84 declaring count=2 in r[6]=2 (< 1+2) */
+        r[1] = 2; r[6] = 2; r[9] = 2; r[10] = 1;
     } else if (reply == 18) {
         /* Standard Razer BUSY (status 1) on attempt 1, then ACK on attempt 2 */
         if (packets == 1) { r[1] = 1; }
@@ -563,6 +569,18 @@ int main(void) {
         CHECK(!rateOnlyPacket(0x00F1, 0x40, 0, NULL));
         CHECK(!rateOnlyPacket(0x00F1, 0x40, 1, oneByte));
         CHECK(!rateOnlyPacket(0x00F1, 0x40, 2, NULL));
+        /* L3-seal regressions: 07:95 requires 3B; 02:84 requires 1+count B */
+        {
+            BYTE ledQ[3] = {0}, mapQ[80] = {0};
+            activePid = 0x00E6; activeDev = lookupRazerDevice(0x00E6);
+            packets = 0; reply = 91;
+            CHECK(!receiverCommandStatus(7, 0x95, ledQ, 3, out, &st) && st == -2);
+            packets = 0; reply = 11;
+            CHECK(receiverCommandStatus(7, 0x95, ledQ, 3, out, &st) && st == 2);
+            activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
+            packets = 0; reply = 92;
+            CHECK(!commandStatus(2, 0x84, mapQ, 80, out, &st) && st == -2);
+        }
     }
     printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
     return 0;
