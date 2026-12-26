@@ -8,7 +8,7 @@ typedef struct {
 } FileDialog;
 
 static void flushPendingDeviceChange(void) {
-    if (changePending && !busy && !offline && !dialogOpen) {
+    if (changePending && !busy && !offline && !dialogOpen && !closing) {
         changePending = 0;
         SetTimer(root, 9, 500, NULL);
     }
@@ -32,6 +32,7 @@ static int profilePath(int save, wchar_t *path) {
     if (pick) ok = pick(&d);
     dialogOpen = 0;
     FreeLibrary(lib);
+    if (closing) { DestroyWindow(root); return 0; }
     flushPendingDeviceChange();
     return ok;
 }

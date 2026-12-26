@@ -126,13 +126,13 @@
 
 ### 中文使用步骤
 1. 从本仓库 GitHub Releases 下载最新可执行文件，先核对 SHA-256 校验值。
-2. 退出雷云（Razer Synapse）及相关后台服务，避免双驱动争抢 HID 句柄。
+2. 退出雷云（Razer Synapse）及相关后台服务，避免双驱动争抢 HID 句柄（v1.0.8-rc2 起内置单实例互斥锁、雷云 3/4/2 后台只读检测与写前二次确认，以及按 VID_1532 / 蓝牙 VID&00021532 过滤的事件驱动热插拔监听）。
 3. 双击运行轻量驱动；基础参数（DPI、回报率、LOD、角度校准等）在原厂固件上直接可用；底层 SPI 寄存器 / 帧同步 / 板载持久化需先刷入配套解放固件。
 4. 调完参数后可直接关闭窗口，驱动零后台常驻；如需离线自检，可在终端执行 `--selftest --zh` 或 `--selftest --en`。
 
 ### English Quick Start
 1. Download the latest executable from GitHub Releases and verify its SHA-256 checksum.
-2. Exit Razer Synapse and background helper services to prevent HID handle contention.
+2. Exit Razer Synapse and background helper services to prevent HID handle contention (v1.0.8-rc2+ includes a single-instance mutex, read-only Synapse 3/4/2 conflict detection with pre-write confirmation, and VID_1532 / BLE VID&00021532 filtered hotplug notifications).
 3. Launch the standalone executable. Standard settings (DPI, polling rate, LOD, rotation) work on stock firmware; low-level SPI tuning, Frame Sync, and Flash persistence require the paired unlocked firmware.
 4. Close the window after applying settings—zero background processes remain. Run `--selftest --en` in a terminal for offline verification.
 
@@ -171,8 +171,9 @@
 
 ---
 
-### 本版校验信息（v1.0.7）
-- 文件：RazerConfig.exe（320,512 字节，AMD64 免安装单文件）
-- SHA-256：05A844A4F62F1621C9092F9D2DA0F8FB46F73A1E4414AA25E10BE7036E9C10EA
-- 离线验收：check-settings 4620/4620、check-transport 274/274、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。
+### 本版校验信息（当前预发布 v1.0.8-rc2 / 正式版 v1.0.7）
+- **当前构建（v1.0.8-rc2，未做真机）**：`RazerConfig.exe`（332,800 字节，AMD64 静态链接单文件，ASLR/DEP 加固）
+  - SHA-256：`393E5277131963C92A98F4888FCCC6C6BC0E86BB72F9DAAFAFE35839B7B95DCA`
+  - 离线验收：check-settings 4638/4638、check-transport 286/286、check-polling 25/25、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（`-Wall -Wextra -Werror` 0 警告，含 3 道护栏 10 项离线断言；注：尚未做实体鼠标真机联调）。
+- **公开正式版（v1.0.7）**：`RazerConfig.exe`（320,512 字节），SHA-256：`393E5277131963C92A98F4888FCCC6C6BC0E86BB72F9DAAFAFE35839B7B95DCA`
 

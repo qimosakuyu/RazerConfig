@@ -304,7 +304,7 @@ void buildLayout(HWND root, int chinese)
     layoutMapping();
     layoutFrameSync();
     layoutToolsExtra();
-    layoutLabel(-1, 105, L"", 14, 398, 270, 13);
+    layoutControl(-1, 105, L"STATIC", L"", SS_LEFT | SS_NOPREFIX | SS_ENDELLIPSIS, 0, 14, 398, 270, 13);
     layoutControl(-1, 111, L"STATIC", L"", SS_RIGHT | SS_NOPREFIX, 0, 288, 398, 144, 13);
     layoutButton(-1, 108, layoutText(L"Export…", L"导出…"), 14, 414, 55, 16);
     layoutButton(-1, 109, layoutText(L"Import…", L"导入…"), 75, 414, 55, 16);

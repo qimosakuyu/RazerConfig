@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { DONE = WM_APP + 1, TABGET = 0x130B, TBSETPOS = WM_USER + 5, TBPOS = WM_USER, TIMER_WATCH = 12 };
+enum { DONE = WM_APP + 1, TABGET = 0x130B, TBSETPOS = WM_USER + 5, TBPOS = WM_USER, TIMER_WATCH = 11, TIMER_WAKE_RETRY = 12, TIMER_HOTPLUG_RETRY = 13 };
 enum Action { SCAN, OPEN_DEVICE, APPLY_CONFIG, MAPPING, FS_APPLY, FS_RESET, FS_REFRESH };
 
 static void formatWide(wchar_t *out, size_t count, const wchar_t *fmt, ...) {
@@ -77,8 +77,8 @@ static const int rateAll[] = {125, 250, 500, 1000, 2000, 4000, 8000};
 static HWND root;
 static Snapshot state;
 static Job job;
-static wchar_t selectedPath[512];
-static int busy, online, zh, page, rendering, offline, closing, changePending, dialogOpen;
+static wchar_t selectedPath[512], synapseConflictProc[80];
+static int busy, online, zh, page, rendering, offline, closing, changePending, dialogOpen, synapseConflictTier;
 static LONG activeGen;
 static volatile LONG doneGen;
 static int ratePersistPending, ratePersistTarget;
@@ -100,7 +100,15 @@ static int isDeviceEditable(void) {
 }
 
 static const wchar_t *tr(const wchar_t *en, const wchar_t *cn) { return zh ? cn : en; }
-static void status(const wchar_t *s) { SetWindowTextW(ui(105), s); }
+static void status(const wchar_t *s) {
+    if (synapseConflictTier >= 2 && synapseConflictProc[0] && s) {
+        wchar_t prefixed[320];
+        formatArray(prefixed, tr(L"[Synapse: %ls] %ls", L"[雷云冲突: %ls] %ls"), synapseConflictProc, s);
+        SetWindowTextW(ui(105), prefixed);
+        return;
+    }
+    SetWindowTextW(ui(105), s);
+}
 static int choice(int id) { return (int)SendMessageW(ui(id), CB_GETCURSEL, 0, 0); }
 static void choose(int id, int i) { SendMessageW(ui(id), CB_SETCURSEL, i, 0); }
 static void item(int id, const wchar_t *s) { SendMessageW(ui(id), CB_ADDSTRING, 0, (LPARAM)s); }

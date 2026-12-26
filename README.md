@@ -20,6 +20,8 @@ An offline, lightweight native Win32 x64 configuration utility for Razer gaming 
 
 **本版本在整合此前全部回报率与配置安全加固的基础上，新增 Tier-3 传感器白名单并收紧共享 8K 接收器默认 SPI 权限。** 普通设置原厂固件开箱即用，无需刷机；部分机型与实验性仅回报率路由尚未完成全量实体鼠标复测。请确认窗口标题含 **RazerConfig v1.0.7**（正式版）或 **RazerConfig v1.0.8-rc2**（当前预发布版）。
 
+- **v1.0.8-rc2 防抢占、防变砖 3 道工程护栏（离线验收通过，未做真机）**：（1）**单实例互斥锁**（`Local\RazerConfig_SingleInstance_v1`，含管理员/普通用户 `ERROR_ACCESS_DENIED` 拦截、词边界 CLI 参数解析与同路径窗口唤起）；（2）**雷云 3/4/2 后台进程分级只读检测**（核心 HID 进程如 `RazerAppEngine.exe` / `Razer Synapse 3.exe` / `razer_elevation_service.exe` / `RzActionSvc.exe` 触发状态栏短前缀提示与全部 3 条写入入口写前二次确认，伴随服务仅状态栏提示，绝不强杀用户进程）；（3）**事件驱动 USB/HID 热插拔监听**（`RegisterDeviceNotificationW` 双向注册 HID/USB，按 `VID_1532` 与蓝牙 `VID&00021532` 长度安全过滤，到达 500 ms / 拔出 250 ms 防抖 + 1.8 s 兜底重扫 + 修复唤醒定时器 ID 冲突），同时加固静态链接、ASLR/DEP 与 `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)`。
+
 - **配置备份、导入、草稿与系统加载安全加固（P1-01/02/03 & P2-01/02/03 & P2-A/B）**：覆盖已有有效 `.rzp`/`.v3p` 备份时若当前快照缺失字段或跨低配机型则拒覆保原件；导入新配置后仅保留真正休眠草稿（含帧同步锁帧率与底座 `pairedPid` 隔离），防旧草稿刷新复活；全跳过与零字段空配置不再清空当前未保存编辑；封堵 `-1` 非法值导入校验绕过；静止死区（`220`）与高 DPI 平滑（`221`）新增「未收录 / 保持原值」只读占位项；`setupapi.dll` 与 `comctl32.dll` 统一锁定仅从 System32 加载，并补齐按键映射两层数量一致性校验与全 17 键离线回归。
 
 - [逐 PID 核查与官方资料](POLLING_AUDIT.md)：91 个驱动配置，区分 USB、普通接收器、高回报率接收器及蓝牙。配件最高 8K 不表示配对鼠标、原装接收器或有线模式也支持。
@@ -223,10 +225,11 @@ This project respects third-party intellectual property and trademark rights. If
 
 ---
 
-### 本版校验信息（v1.0.7）
-- 文件：RazerConfig.exe（320,512 字节，AMD64 免安装单文件）
-- SHA-256：05A844A4F62F1621C9092F9D2DA0F8FB46F73A1E4414AA25E10BE7036E9C10EA
-- 离线验收：check-settings 4620/4620、check-transport 274/274、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（0 编译警告；注：Tier-3 真机联调尚未执行，仅离线固件仿真与单元测试验证）。
+### 本版校验信息（当前预发布 v1.0.8-rc2 / 正式版 v1.0.7）
+- **当前构建（v1.0.8-rc2，未做真机）**：`RazerConfig.exe`（332,800 字节，AMD64 静态链接单文件，ASLR/DEP 加固）
+  - SHA-256：`393E5277131963C92A98F4888FCCC6C6BC0E86BB72F9DAAFAFE35839B7B95DCA`
+  - 离线验收：check-settings 4638/4638、check-transport 286/286、check-polling 25/25、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（`-Wall -Wextra -Werror` 0 警告，含 3 道护栏 10 项离线断言；注：本版尚未做实体鼠标真机联调）。
+- **公开正式版（v1.0.7）**：`RazerConfig.exe`（320,512 字节），SHA-256：`393E5277131963C92A98F4888FCCC6C6BC0E86BB72F9DAAFAFE35839B7B95DCA`
 
 <!-- LEGAL-NOTICE:START -->
 ## 安全红线与免责声明 / Safety Redline & Disclaimer

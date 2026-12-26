@@ -3,7 +3,7 @@ param([string]$Compiler = 'gcc')
 
 $ErrorActionPreference = 'Stop'
 
-function Assert-PeAmd64([string]$Path) {
+function Assert-PeAmd64([string]$Path, [switch]$RequireHardening) {
     $bytes = [IO.File]::ReadAllBytes($Path)
     if ($bytes.Length -lt 0x44 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
         throw "Not a valid PE file: $Path"
@@ -17,6 +17,17 @@ function Assert-PeAmd64([string]$Path) {
     $machine = [BitConverter]::ToUInt16($bytes, $peOff + 4)
     if ($machine -ne 0x8664) {
         throw "Expected AMD64 PE (0x8664), got 0x$($machine.ToString('X4')): $Path"
+    }
+    if ($RequireHardening) {
+        $optOff = $peOff + 24
+        if (($optOff + 72) -gt $bytes.Length) {
+            throw "Truncated PE optional header: $Path"
+        }
+        $magic = [BitConverter]::ToUInt16($bytes, $optOff)
+        $dllChars = [BitConverter]::ToUInt16($bytes, $optOff + 70)
+        if ($magic -ne 0x020B -or (($dllChars -band 0x0160) -ne 0x0160)) {
+            throw "Expected PE32+ ASLR/HighEntropy/DEP (0x0160), got magic=0x$($magic.ToString('X4')) dllChars=0x$($dllChars.ToString('X4')): $Path"
+        }
     }
 }
 
@@ -43,7 +54,7 @@ public static class PeIconUpdater {
         ushort count = BitConverter.ToUInt16(ico, 4);
         if (reserved != 0 || icoType != 1 || count < 1) throw new Exception("Invalid ICO header");
 
-        IntPtr h = BeginUpdateResource(exePath, true);
+        IntPtr h = BeginUpdateResource(exePath, false);
         if (h == IntPtr.Zero) throw new Exception("BeginUpdateResource failed: " + Marshal.GetLastWin32Error());
         bool committed = false;
         try {
@@ -102,7 +113,7 @@ if (-not $PSBoundParameters.ContainsKey('Compiler') -and $env:RAZERCONFIG_GCC) {
     if ($app) {
         $cc = $app.Source
     } elseif ($Compiler -eq 'gcc') {
-        foreach ($fallback in 'tcc', 'zig') {
+        foreach ($fallback in 'zig', 'tcc') {
             $fbApp = Get-Command -Name $fallback -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($fbApp) { $cc = $fbApp.Source; break }
         }
@@ -118,10 +129,10 @@ if ($name -eq 'tcc') {
 } elseif ($name -eq 'zig') {
     $prefix = @('cc', '-target', 'x86_64-windows-gnu')
     $warn = @('-Wall', '-Wextra', '-Werror')
-    $gui = @('-Os', '-s', '-Wl,--subsystem,windows')
+    $gui = @('-Os', '-s', '-static', '-Wl,--subsystem,windows', '-Wl,--dynamicbase', '-Wl,--high-entropy-va', '-Wl,--nxcompat')
 } elseif ($name -match '(^|-)gcc(-[0-9.]+)?$') {
     $warn = @('-Wall', '-Wextra', '-Werror')
-    $gui = @('-mwindows', '-Os', '-s', '-Wl,--no-insert-timestamp', '-Wl,--dynamicbase,--nxcompat,--high-entropy-va')
+    $gui = @('-mwindows', '-Os', '-s', '-static', '-static-libgcc', '-Wl,--no-insert-timestamp', '-Wl,--dynamicbase', '-Wl,--high-entropy-va', '-Wl,--nxcompat')
 } else {
     throw "Unsupported compiler: $name. Use MinGW gcc, x64 tcc, or zig."
 }
@@ -174,6 +185,7 @@ try {
         $frames = Set-PeIcon $candidate $icoPath
         Write-Output "EMBEDDED ICON assets\razerconfig.ico ($frames frames)"
     }
+    if ($name -ne 'tcc') { Assert-PeAmd64 $candidate -RequireHardening } else { Assert-PeAmd64 $candidate }
 
     foreach ($language in '--en', '--zh') {
         $test = Start-Process -FilePath $candidate -ArgumentList '--selftest', $language -PassThru -WindowStyle Hidden
