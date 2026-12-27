@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "RazerConfig 项目说明（README）"
+    url: "https://github.com/qimosakuyu/RazerConfig#readme"
+    about: "查看项目功能说明、使用前准备、已支持设备列表与注意事项。"
+  - name: "RazerConfig 版本发布（Releases）"
+    url: "https://github.com/qimosakuyu/RazerConfig/releases"
+    about: "获取最新稳定版下载、SHA-256 校验摘要与更新日志。"
