@@ -716,8 +716,9 @@ static void restorePolling(const PollingState *prior, int target, int secondSent
         int want = prior->stored ? prior->stored : prior->rate;
         int wantCode = encodePollingV2Code(want);
         if (!wantCode) return;
-        if ((readPollingV2Fixed(0, prior->len, &live, NULL) && live != want) ||
-            (secondAck || (readStoredOn(prior->rx, &stored, NULL) && stored == target && stored != want)))
+        if (prior->stored &&
+            ((readPollingV2Fixed(0, prior->len, &live, NULL) && live != want) ||
+             (secondAck || (readStoredOn(prior->rx, &stored, NULL) && stored == target && stored != want))))
             (void)setRateCode(0, 1, wantCode);
         if (readPollingV2Fixed(0, prior->len, &live, NULL) && live != want) {
             (void)setRateCode(0, 0, wantCode);
@@ -1129,6 +1130,14 @@ int readSetting(int key, int *v)
     }
     if (key == 0) return pollingRead(v);
     if (key == 1 || key == 10) return readLod(key, v);
+    if (key == 2 && (connectedPid() == 0x00E5 || connectedPid() == 0x00E6)) {
+        Byte req[7] = {4, 0, 0, 0, 0, 0, 0};
+        int st = 0;
+        if (!commandStatus(11, 0x86, req, 7, out, &st) || st != 2 || out[0] != 0xaa) return 0;
+        if (out[6] > 4) return 0;
+        *v = (out[1] && (out[2] & 0x08)) ? 4 : (out[1] ? (int)out[6] : 0);
+        return 1;
+    }
     if (presetForKey(key)) {
         const Preset *p = presetForKey(key);
         int okCap = key == 2 ? deviceAllowsSpiFps() : key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi();
@@ -1191,6 +1200,29 @@ int writeSetting(int key, int v)
                spi(2, 0, 0x11, 0, &check) && check == next;
     }
     if (key == 1 || key == 10) return setLod(key, v);
+    if (key == 2 && (connectedPid() == 0x00E5 || connectedPid() == 0x00E6)) {
+        static const int v4pHzMap[5] = {0, 2000, 4000, 8000, 16000};
+        Byte q[7] = {4, 0, 0, 0, 0, 0, 0}, w[6], curOut[80];
+        PollingState ps;
+        unsigned char ovr = 0, oc16 = 0, fsOff = 0, newFlags;
+        int st = 0, isWired = (connectedPid() == 0x00E5), curAsync, tmpHz, ok;
+        if (v < 0 || v >= 5) return 0;
+        if (!readPollingState(&ps) || ps.rate <= 0) return 0;
+        if (!commandStatus(11, 0x86, q, 7, curOut, &st) || st != 2 || curOut[0] != 0xaa) return 0;
+        curAsync = (curOut[1] && (curOut[2] & 0x10)) ? 1 : 0;
+        if (!v4pResolveSensorWriteParamsEx(ps.rate, v4pHzMap[v], curAsync, isWired, &ovr, &oc16, &fsOff)) return 0;
+        newFlags = (Byte)((curOut[1] ? (curOut[2] & ~0x08) : 0) | (oc16 ? 0x08 : 0));
+        w[0] = 3; w[1] = newFlags;
+        w[2] = curOut[1] ? (Byte)(curOut[3] & 0x3F) : 0x28;
+        w[3] = curOut[1] ? curOut[4] : 0x02;
+        w[4] = curOut[1] ? curOut[5] : 0x20;
+        w[5] = ovr;
+        if (!commandStatus(11, 0x86, w, 6, out, &st) || st != 2 || out[0] != 0xaa) return 0;
+        tmpHz = (ps.rate == 8000) ? 4000 : ((ps.rate == 4000) ? 2000 : ((ps.rate == 2000) ? 1000 : 2000));
+        if (!writePollingChecked(tmpHz, &ps)) return 0;
+        ok = writePollingChecked(ps.rate, NULL);
+        return ok;
+    }
     if (presetForKey(key)) {
         int okCap = key == 2 ? deviceAllowsSpiFps() : key == 3 ? deviceAllowsSpiSync() : deviceAllowsSpi();
         return okCap && applyPreset(presetForKey(key), v);
@@ -1451,4 +1483,76 @@ int readAuthFingerprint(AuthFingerprintInfo *info)
     memcpy(info->author, out + 5, 10);
     info->author[10] = 0;
     return 1;
+}
+
+static int v4pDefaultScanHzForPolling(int pollingHz, int isWired)
+{
+    if (isWired) return 8000;
+    if (pollingHz <= 1000) return 1000;
+    if (pollingHz == 2000) return 2000;
+    if (pollingHz == 4000) return 4000;
+    return 8000;
+}
+
+int v4pIsSensorRefreshAllowedEx(int pollingHz, int sensorHz, int asyncMode, int isWired)
+{
+    if (pollingHz != 125 && pollingHz != 250 && pollingHz != 500 &&
+        pollingHz != 1000 && pollingHz != 2000 && pollingHz != 4000 && pollingHz != 8000)
+        return 0;
+    if (sensorHz == 0) return 1;
+    if (sensorHz != 1000 && sensorHz != 2000 && sensorHz != 4000 && sensorHz != 8000 && sensorHz != 16000)
+        return 0;
+    if (sensorHz < pollingHz) return 0;
+    if (isWired && sensorHz < 8000) return 0;
+    if (!isWired && !asyncMode && pollingHz == 1000 && sensorHz == 2000) return 0;
+    return 1;
+}
+
+int v4pIsSensorRefreshAllowed(int pollingHz, int sensorHz, int asyncMode)
+{
+    return v4pIsSensorRefreshAllowedEx(pollingHz, sensorHz, asyncMode, 0);
+}
+
+int v4pResolveSensorWriteParamsEx(int pollingHz, int sensorHz, int asyncMode, int isWired,
+                                  unsigned char *fpsOverrideOut, unsigned char *oc16kOut, unsigned char *fsOffOut)
+{
+    unsigned char ovr = 0, oc16 = 0, fsOff = asyncMode ? 1 : 0;
+    int nativeHz;
+    if (!v4pIsSensorRefreshAllowedEx(pollingHz, sensorHz, asyncMode, isWired)) return 0;
+    nativeHz = v4pDefaultScanHzForPolling(pollingHz, isWired);
+    if (sensorHz == 16000) {
+        oc16 = 1;
+        ovr = (pollingHz < 8000) ? 4 : 0;
+    } else if (sensorHz == 0 || sensorHz == nativeHz || sensorHz <= pollingHz) {
+        ovr = 0;
+        oc16 = 0;
+    } else if (sensorHz == 8000) {
+        ovr = 3;
+    } else if (sensorHz == 4000) {
+        ovr = 2;
+    } else if (sensorHz == 2000) {
+        ovr = 1;
+    }
+    if (fpsOverrideOut) *fpsOverrideOut = ovr;
+    if (oc16kOut) *oc16kOut = oc16;
+    if (fsOffOut) *fsOffOut = fsOff;
+    return 1;
+}
+
+int v4pResolveSensorWriteParams(int pollingHz, int sensorHz, int asyncMode,
+                                unsigned char *fpsOverrideOut, unsigned char *oc16kOut, unsigned char *fsOffOut)
+{
+    return v4pResolveSensorWriteParamsEx(pollingHz, sensorHz, asyncMode, 0, fpsOverrideOut, oc16kOut, fsOffOut);
+}
+
+int v4pPlanFirmwareMigration(int fromMajor, int fromMinor, int fromPatch,
+                             int toMajor, int toMinor, int toPatch)
+{
+    int fromV = fromMajor * 10000 + fromMinor * 100 + fromPatch;
+    int toV   = toMajor * 10000 + toMinor * 100 + toPatch;
+    if (fromV <= 0 || toV <= 0) return 0;
+    if (fromV == toV) return 0;
+    if ((fromV < 11300 && toV >= 11300) || (fromV >= 11300 && toV < 11300)) return 1;
+    if (fromMajor != toMajor || fromMinor != toMinor) return 1;
+    return 0;
 }

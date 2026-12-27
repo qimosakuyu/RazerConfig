@@ -41,6 +41,8 @@ static int mockLegacySetStatus = 2; /* 00:05 reply status: 2=ok, 4=timeout(appli
 static int mockLegacyDelay = 0;     /* stale 00:85 readbacks before new rate appears */
 static int mockLegacyOldRate = 1;   /* stale divisor returned while mockLegacyDelay > 0 */
 static int mockLegacyReads = 0;
+static int mockV4pPersistSupported = 0, mockV4pPersistActive = 0;
+static B mockV4pFlags = 0, mockV4pDz = 0, mockV4pLandA = 0, mockV4pLandB = 0, mockV4pFps = 0;
 
 #define CHECK(x) do { ++sent; if (!(x)) { printf("FAIL line %d: %s\n", __LINE__, #x); exit(2); } } while (0)
 
@@ -136,6 +138,21 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
         ++writes; ++mockFsResetCnt;
         st = 2; ok = 1;
         out[0] = 0xAA;
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 7 && a[0] == 4) {
+        if (mockNoHook || !mockV4pPersistSupported) { st = 5; goto done; }
+        st = 2; ok = 1;
+        out[0] = 0xaa; out[1] = (B)mockV4pPersistActive; out[2] = mockV4pFlags;
+        out[3] = mockV4pDz; out[4] = mockV4pLandA; out[5] = mockV4pLandB; out[6] = mockV4pFps;
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 6 && a[0] == 3) {
+        if (mockNoHook || !mockV4pPersistSupported) { st = 5; goto done; }
+        ++writes;
+        mockV4pPersistActive = 1;
+        mockV4pFlags = a[1]; mockV4pDz = a[2]; mockV4pLandA = a[3]; mockV4pLandB = a[4]; mockV4pFps = a[5];
+        st = 2; ok = 1; out[0] = 0xaa;
         goto done;
     }
     if (cls == 11 && cmd == 0x86 && n == 17 && a[0] == 0x1F) {
@@ -327,6 +344,7 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
                 ++writes;
                 if (sel == 1 && failPersistRate) { st = 4; goto done; }
                 rates[sel] = a[1];
+                if ((pid == 0x00E5 || pid == 0x00E6) && sel == 1) rates[0] = a[1];
             }
             st = 2; ok = 1;
             out[0] = (B)sel;
@@ -1138,5 +1156,39 @@ int main(void) {
     /* L3 unknown-PID safety cap regression */
     CHECK(lookupRazerDevice(0xFFFF)->maxDpi == 16000);
     printf("PASS %d offline checks; transport is a mock, no HID.\n", sent);
+        /* R3_V4P_MATRIX: v1.13.02 5-tier sensor refresh matrix & cross-version migration guard */
+    {
+        unsigned char ovr = 9, oc16 = 9, fsOff = 9;
+        CHECK(v4pResolveSensorWriteParams(8000, 16000, 0, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 1 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(8000, 16000, 1, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 1 && fsOff == 1);
+        CHECK(v4pResolveSensorWriteParams(4000, 16000, 0, &ovr, &oc16, &fsOff) && ovr == 4 && oc16 == 1 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(2000, 16000, 0, &ovr, &oc16, &fsOff) && ovr == 4 && oc16 == 1 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(1000, 16000, 0, &ovr, &oc16, &fsOff) && ovr == 4 && oc16 == 1 && fsOff == 0);
+        /* R5 regression: native follow-polling MUST return ovr=0, oc16=0 */
+        CHECK(v4pResolveSensorWriteParams(8000, 8000, 0, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 0 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(4000, 4000, 0, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 0 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(2000, 2000, 0, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 0 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(1000, 1000, 0, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 0 && fsOff == 0);
+        CHECK(v4pResolveSensorWriteParams(4000, 8000, 0, &ovr, &oc16, &fsOff) && ovr == 3 && oc16 == 0);
+        CHECK(v4pResolveSensorWriteParams(2000, 4000, 0, &ovr, &oc16, &fsOff) && ovr == 2 && oc16 == 0);
+        CHECK(!v4pIsSensorRefreshAllowedEx(4000, 4000, 0, 1));
+        CHECK(v4pResolveSensorWriteParamsEx(4000, 8000, 0, 1, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 0);
+        CHECK(v4pResolveSensorWriteParamsEx(1000, 16000, 0, 1, &ovr, &oc16, &fsOff) && ovr == 4 && oc16 == 1);
+        CHECK(v4pResolveSensorWriteParamsEx(8000, 16000, 0, 1, &ovr, &oc16, &fsOff) && ovr == 0 && oc16 == 1);
+        CHECK(!v4pIsSensorRefreshAllowed(1000, 2000, 0));
+        CHECK(!v4pIsSensorRefreshAllowed(4000, 2000, 0));
+        CHECK(v4pIsSensorRefreshAllowed(2000, 2000, 0));
+        CHECK(v4pPlanFirmwareMigration(1, 9, 0, 1, 13, 0) == 1);
+        CHECK(v4pPlanFirmwareMigration(1, 13, 0, 1, 13, 2) == 0);
+        /* R5 end-to-end wired V4Pro key==2 persist read/write in RazerConfig */
+        pid = 0x00E6; mockNoHook = 0; mockPollingV2 = 1; rates[0] = 1; rates[1] = 1;
+        mockV4pPersistSupported = 1; mockV4pPersistActive = 0; mockV4pFlags = 0; mockV4pFps = 0;
+        CHECK(readSetting(2, &v) && v == 0);
+        CHECK(writeSetting(2, 4) && readSetting(2, &v) && v == 4 && mockV4pFps == 0 && (mockV4pFlags & 0x08));
+        rates[0] = 2; rates[1] = 2;
+        CHECK(writeSetting(2, 4) && readSetting(2, &v) && v == 4 && mockV4pFps == 4 && (mockV4pFlags & 0x08));
+        CHECK(writeSetting(2, 2) && readSetting(2, &v) && v == 0 && mockV4pFps == 0 && !(mockV4pFlags & 0x08));
+        mockV4pPersistSupported = 0; pid = 0x00C1;
+    }
     return 0;
 }

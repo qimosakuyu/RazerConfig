@@ -254,10 +254,15 @@ static int awaitingChange(void) {
     return 0;
 }
 
+static int rebuilding = 0;
+
 static void rebuild(void) {
+    if (rebuilding) return;
+    rebuilding = 1;
     registerCurveCanvas();
     registerVirtualCenterCanvas();
     rendering = 1; buildLayout(root, zh); options(); render(); showPage(page);
+    rebuilding = 0;
 }
 
 static void fakeDevice(void) {
@@ -1076,6 +1081,32 @@ static void handleControl(int id, int event) {
                 inputsChanged();
                 return;
             }
+            if (isV4pPid(state.pid) && id == 202) {
+                static const int v4pHzMap[5] = {0, 2000, 4000, 8000, 16000};
+                int sel = choice(202), curHz = 8000;
+                if (!valueFromUI(0, &curHz) && state.valid[0] && state.value[0] > 0) curHz = state.value[0];
+                if (sel >= 0 && sel < 5 && !v4pIsSensorRefreshAllowedEx(curHz, v4pHzMap[sel], 0, !state.isWireless)) {
+                    rendering = 1;
+                    choose(202, (state.valid[2] && state.value[2] >= 0 && state.value[2] < 5) ? state.value[2] : 0);
+                    rendering = 0;
+                    marks[2] = 0;
+                    status(tr(L"Selected sensor refresh rate is not allowed for the current polling rate / connection mode.",
+                              L"当前回报率或连接模式下不支持所选传感器刷新率，已恢复原选项。"));
+                    inputsChanged();
+                    return;
+                }
+            }
+            if (isV4pPid(state.pid) && id == 200 && ui(202) && state.valid[2]) {
+                static const int v4pHzMap[5] = {0, 2000, 4000, 8000, 16000};
+                int newHz = 0, sel = choice(202);
+                if (valueFromUI(0, &newHz) && sel > 0 && sel < 5 &&
+                    !v4pIsSensorRefreshAllowedEx(newHz, v4pHzMap[sel], 0, !state.isWireless)) {
+                    rendering = 1;
+                    choose(202, 0);
+                    rendering = 0;
+                    marks[2] = 1;
+                }
+            }
         }
         marks[key] = 1;
         if (id == 212) syncCurveControlsForMode();
@@ -1216,6 +1247,14 @@ static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             return (LRESULT)GetSysColorBrush(COLOR_BTNFACE);
         }
         break;
+    case 0x02E0: /* WM_DPICHANGED */
+        if (lp) {
+            const RECT *rc = (const RECT *)lp;
+            SetWindowPos(w, NULL, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        rebuild();
+        return 0;
     case WM_CLOSE: if (busy || dialogOpen) { closing = 1; return 0; } DestroyWindow(w); return 0;
     case WM_DESTROY:
         KillTimer(w, 9); KillTimer(w, 10); KillTimer(w, TIMER_WATCH);
@@ -1747,8 +1786,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR commandLine, int sh
     loadProc(&setDllDirs, sizeof setDllDirs, GetModuleHandleW(L"kernel32.dll"), "SetDefaultDllDirectories");
     if (setDllDirs) setDllDirs(LOAD_LIBRARY_SEARCH_SYSTEM32);
     cc = LoadLibraryExW(L"comctl32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    loadProc(&aware, sizeof aware, GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware");
-    if (aware) aware();
+    {
+        BOOL (WINAPI *setDpiCtx)(HANDLE) = NULL;
+        loadProc(&setDpiCtx, sizeof setDpiCtx, GetModuleHandleW(L"user32.dll"), "SetProcessDpiAwarenessContext");
+        if (!setDpiCtx || !setDpiCtx((HANDLE)(LONG_PTR)-4)) {
+            loadProc(&aware, sizeof aware, GetModuleHandleW(L"user32.dll"), "SetProcessDPIAware");
+            if (aware) aware();
+        }
+    }
     if (!cc) return 2;
     loadProc(&init, sizeof init, cc, "InitCommonControls");
     if (!init) return 2;

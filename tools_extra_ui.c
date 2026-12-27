@@ -131,9 +131,10 @@ static LRESULT CALLBACK vcCanvasProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         GetClientRect(w, &rc);
         vcCompute(vcOffsetMm, vcCurrentBaseY(), currentMaxDpi(), &calc);
 
+        int savedDc = SaveDC(dc);
         bgBrush = CreateSolidBrush(RGB(22, 26, 32));
         FillRect(dc, &rc, bgBrush);
-        DeleteObject(bgBrush);
+        if (bgBrush) DeleteObject(bgBrush);
 
         cx = (rc.left + rc.right) / 2;
         cy = (rc.top + rc.bottom - 18) / 2;
@@ -221,15 +222,16 @@ static LRESULT CALLBACK vcCanvasProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SelectObject(dc, oldFont);
         SelectObject(dc, oldBrush);
         SelectObject(dc, oldPen);
-        DeleteObject(barFill);
-        DeleteObject(barBg);
-        DeleteObject(dotBrush);
-        DeleteObject(dotPen);
-        DeleteObject(compPen);
-        DeleteObject(rawPen);
-        DeleteObject(bodyBrush);
-        DeleteObject(borderPen);
-        DeleteObject(gridPen);
+        if (savedDc) RestoreDC(dc, savedDc);
+        if (barFill) DeleteObject(barFill);
+        if (barBg) DeleteObject(barBg);
+        if (dotBrush) DeleteObject(dotBrush);
+        if (dotPen) DeleteObject(dotPen);
+        if (compPen) DeleteObject(compPen);
+        if (rawPen) DeleteObject(rawPen);
+        if (bodyBrush) DeleteObject(bodyBrush);
+        if (borderPen) DeleteObject(borderPen);
+        if (gridPen) DeleteObject(gridPen);
         EndPaint(w, &ps);
         return 0;
     }

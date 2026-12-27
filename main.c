@@ -151,13 +151,19 @@ static int needsSensorHook(int key) {
     return (key >= 2 && key <= 5) || key == 12 || key == 13 || key == 15 || key == 16;
 }
 
+static int isV4pPid(int pid) {
+    return pid == 0x00E5 || pid == 0x00E6;
+}
+
 static int fpsPresetCountForState(const Snapshot *s) {
+    if (s && isV4pPid(s->pid)) return 5;
     if (s && (s->spiPaw3399 || s->spiFocusX26k)) return 2;
     return FPS_PRESET_COUNT;
 }
 
 static int deviceAllowsSensorKey(const Snapshot *s, int k) {
     if (s->spiAllowed) return 1;
+    if (isV4pPid(s->pid)) return k == 2;
     if (s->spiPaw3399) return k == 2 || k == 3 || k == 13;
     if (s->spiFocusX26k) return k == 2 || k == 13;
     if (s->spiPmw3389) return k == 12 || k == 13;
@@ -831,6 +837,8 @@ static void render(void) {
         else
             formatArray(s, L"%ls  •  %u.%u  •  %ls", model, state.fw[0], state.fw[1],
                         state.isWireless ? tr(L"Wireless", L"无线") : tr(L"Wired", L"有线"));
+        if (isV4pPid(state.pid) && state.fwOK && v4pPlanFirmwareMigration(state.fw[0], state.fw[1], state.fw[2], 1, 13, 0))
+            appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  •  v1.13.00 FW available", L"  •  可迁移至 v1.13.00"));
         if (state.pid==0x00F1) {
             const RazerDeviceInfo *peer=findKnownRazerDevice(state.polling.pairedPid);
             appendWide(s, sizeof(s)/sizeof(s[0]), L" / ");
@@ -918,7 +926,13 @@ static void render(void) {
     }
     {
         SendMessageW(ui(202), CB_RESETCONTENT, 0, 0);
-        if (state.spiPaw3399) {
+        if (isV4pPid(state.pid)) {
+            item(202, tr(L"Auto (Follow Polling)", L"自动（跟随回报率）"));
+            item(202, L"2,000 Hz");
+            item(202, L"4,000 Hz");
+            item(202, L"8,000 Hz");
+            item(202, tr(L"16,000 Hz (OC)", L"16,000 Hz（超频）"));
+        } else if (state.spiPaw3399) {
             item(202, tr(L"PAW3399 High-Speed (0x2F)", L"PAW3399 高速有线档 (0x2F)"));
             item(202, tr(L"PAW3399 Standard (0x32)", L"PAW3399 标准无线档 (0x32)"));
         } else if (state.spiFocusX26k) {

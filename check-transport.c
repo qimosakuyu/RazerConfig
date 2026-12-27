@@ -141,6 +141,16 @@ static BOOLEAN WINAPI simulatedGet(HANDLE h, void *data, ULONG size) {
     return TRUE;
 }
 
+static DWORD mockFailErr = 0;
+static int mockClosedHandles = 0;
+static BOOL WINAPI mockCloseTransportHandle(HANDLE h) { (void)h; ++mockClosedHandles; return TRUE; }
+static BOOLEAN WINAPI failSetWithErr(HANDLE h, PVOID buf, ULONG len) {
+    (void)h; (void)buf; (void)len;
+    ++packets;
+    SetLastError(mockFailErr);
+    return FALSE;
+}
+
 int main(void) {
     int i, foundTx = 0, st = 0;
     BYTE out[80];
@@ -581,6 +591,29 @@ int main(void) {
             packets = 0; reply = 92;
             CHECK(!commandStatus(2, 0x84, mapQ, 80, out, &st) && st == -2);
         }
+    }
+    /* R3_IO_ERR_CLASSIFY + R4_HANDLE_CLOSE: -3 keeps handle, -4 disconnect closes handle once, -4 invalid handle does not close */
+    {
+        BOOLEAN (WINAPI *savedSet)(HANDLE, PVOID, ULONG) = api.set;
+        BOOL (WINAPI *savedClose)(HANDLE) = closeTransportHandle;
+        HANDLE savedActive = active;
+        int savedPid = activePid;
+        const RazerDeviceInfo *savedDev = activeDev;
+        BYTE req[1] = {0};
+        api.set = failSetWithErr;
+        closeTransportHandle = mockCloseTransportHandle;
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1); active = (HANDLE)(ULONG_PTR)1;
+        mockFailErr = ERROR_ACCESS_DENIED; mockClosedHandles = 0;
+        packets = 0; st = 0;
+        CHECK(!commandStatus(0, 0x81, req, 1, out, &st) && st == ST_ACCESS_DENIED && packets == 1 && active != INVALID_HANDLE_VALUE && mockClosedHandles == 0);
+        mockFailErr = ERROR_DEVICE_NOT_CONNECTED; mockClosedHandles = 0;
+        packets = 0; st = 0;
+        CHECK(!commandStatus(0, 0x81, req, 1, out, &st) && st == ST_DISCONNECTED && packets == 1 && active == INVALID_HANDLE_VALUE && activePid == 0 && mockClosedHandles == 1);
+        activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1); active = (HANDLE)(ULONG_PTR)1;
+        mockFailErr = ERROR_INVALID_HANDLE; mockClosedHandles = 0;
+        packets = 0; st = 0;
+        CHECK(!commandStatus(0, 0x81, req, 1, out, &st) && st == ST_DISCONNECTED && packets == 1 && active == INVALID_HANDLE_VALUE && activePid == 0 && mockClosedHandles == 0);
+        api.set = savedSet; closeTransportHandle = savedClose; active = savedActive; activePid = savedPid; activeDev = savedDev;
     }
     printf("PASS %d mock transport, TXID isolation, unknown read-only, short-reply (-2), I/O (-1) & BUSY checks.\n", checks);
     return 0;

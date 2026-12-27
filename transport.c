@@ -14,7 +14,9 @@ enum {
     RECEIVER_TX = 0xff,
     DEVICE_LIMIT = 32,
     ST_IO_ERROR = -1,
-    ST_SHORT_REPLY = -2
+    ST_SHORT_REPLY = -2,
+    ST_ACCESS_DENIED = -3,
+    ST_DISCONNECTED = -4
 };
 
 typedef struct {
@@ -293,6 +295,25 @@ static int rateOnlyPacket(int pid, int cmd, int len, const BYTE *args) {
     }
 }
 
+static BOOL WINAPI defaultCloseTransportHandle(HANDLE h) { return CloseHandle(h); }
+static BOOL (WINAPI *closeTransportHandle)(HANDLE) = defaultCloseTransportHandle;
+
+static int classifyIoError(HANDLE h) {
+    DWORD err = GetLastError();
+    if (err == ERROR_ACCESS_DENIED) return ST_ACCESS_DENIED;
+    if (err == ERROR_DEVICE_NOT_CONNECTED || err == ERROR_GEN_FAILURE || err == ERROR_INVALID_HANDLE) {
+        if (h != INVALID_HANDLE_VALUE && h == active) {
+            active = INVALID_HANDLE_VALUE;
+            activePid = 0;
+            activeDev = NULL;
+            activeTx = MOUSE_TX;
+            if (err != ERROR_INVALID_HANDLE && closeTransportHandle) closeTransportHandle(h);
+        }
+        return ST_DISCONNECTED;
+    }
+    return ST_IO_ERROR;
+}
+
 static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *args,
                            int len, BYTE *out, int *replyStatus, int dockBound) {
     BYTE t[REPORT_BYTES] = {0}, r[REPORT_BYTES];
@@ -383,7 +404,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
         int maxPolls = wireless ? 8 : 5;
         if (replyStatus) *replyStatus = ST_IO_ERROR;
         if (!api.set(h, t, REPORT_BYTES)) {
-            if (replyStatus) *replyStatus = ST_IO_ERROR;
+            if (replyStatus) *replyStatus = classifyIoError(h);
             return 0;
         }
         Sleep(wireless ? (attempt ? 80 : 50) : (attempt ? 65 : 30));
@@ -391,7 +412,7 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
         for (poll = 0; poll < maxPolls; ++poll) {
             memset(r, 0, sizeof(r));
             if (!api.get(h, r, REPORT_BYTES)) {
-                if (replyStatus) *replyStatus = ST_IO_ERROR;
+                if (replyStatus) *replyStatus = classifyIoError(h);
                 return 0;
             }
             matched = matches(r, t);
@@ -437,7 +458,11 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
                     int copyLen = r[6];
                     /* OpenRazer / HyperPolling 00:C0 with len=1 replies r[6]=1 while placing the rate mask in r[10]. */
                     if (cls == 0x00 && cmd == 0xc0 && len == 1 && r[6] == 1) copyLen = 2;
-                    memcpy(out, r + 9, copyLen);
+                    if (copyLen > ARG_BYTES) {
+                        if (replyStatus) *replyStatus = ST_IO_ERROR;
+                        return 0;
+                    }
+                    memcpy(out, r + 9, (size_t)copyLen);
                 }
                 return 1;
             }
@@ -597,7 +622,7 @@ static void addInterface(const wchar_t *path) {
                 discoveredProbed[dupIdx] = probeInterfaceRank(hOld, dev);
                 CloseHandle(hOld);
             } else {
-                discoveredProbed[dupIdx] = 0;
+                discoveredProbed[dupIdx] = -1;
             }
         }
         CloseHandle(h);

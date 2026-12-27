@@ -99,4 +99,13 @@ typedef struct {
 
 int readAuthFingerprint(AuthFingerprintInfo *info);
 
+int v4pIsSensorRefreshAllowedEx(int pollingHz, int sensorHz, int asyncMode, int isWired);
+int v4pIsSensorRefreshAllowed(int pollingHz, int sensorHz, int asyncMode);
+int v4pResolveSensorWriteParamsEx(int pollingHz, int sensorHz, int asyncMode, int isWired,
+                                  unsigned char *fpsOverrideOut, unsigned char *oc16kOut, unsigned char *fsOffOut);
+int v4pResolveSensorWriteParams(int pollingHz, int sensorHz, int asyncMode,
+                                unsigned char *fpsOverrideOut, unsigned char *oc16kOut, unsigned char *fsOffOut);
+int v4pPlanFirmwareMigration(int fromMajor, int fromMinor, int fromPatch,
+                             int toMajor, int toMinor, int toPatch);
+
 #endif

@@ -39,11 +39,18 @@ static int layoutDpi(void)
        inside the primary work area even on 1080p screens at 150% DPI. */
     if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) {
         int maxH = (wa.bottom - wa.top) - 48;
+        int maxW = (wa.right - wa.left) - 48;
         int wantH = MulDiv(437, 13 * dpi, 8 * 96);
+        int wantW = MulDiv(445, 6 * dpi, 4 * 96);
         if (maxH > 300 && wantH > maxH) {
             int fitted = MulDiv(maxH, 8 * 96, 437 * 13);
             if (fitted < 68) fitted = 68; /* 576px work area: leave room for native window chrome */
             if (fitted < dpi) dpi = fitted;
+        }
+        if (maxW > 300 && wantW > maxW) {
+            int fittedW = MulDiv(maxW, 4 * 96, 445 * 6);
+            if (fittedW < 68) fittedW = 68;
+            if (fittedW < dpi) dpi = fittedW;
         }
     }
     return dpi;
@@ -76,7 +83,11 @@ static HWND layoutControl(int page, int id, LPCWSTR cls, LPCWSTR text,
     HWND c = CreateWindowExW(exStyle, cls, text, WS_CHILD | style, layoutX(x),
         layoutY(y), layoutX(w), layoutY(h), layoutRoot, (HMENU)(INT_PTR)id,
         GetModuleHandleW(NULL), NULL);
-    if (c && layoutCount < (int)(sizeof(layoutItems) / sizeof(layoutItems[0]))) {
+    if (c) {
+        if (layoutCount >= (int)(sizeof(layoutItems) / sizeof(layoutItems[0]))) {
+            DestroyWindow(c);
+            return NULL;
+        }
         layoutItems[layoutCount].handle = c;
         layoutItems[layoutCount].page = page;
         layoutItems[layoutCount++].id = id;
