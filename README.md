@@ -1,5 +1,10 @@
 # RazerConfig · Universal Razer Mouse Configuration Tool
 
+> [!WARNING]
+> **使用前必读 · 非官方 · 本批仅离线验证**　这是 Windows 配置工具，不是官方驱动。普通调参无需刷固件。误写可能导致按键失效、指针异常或设置丢失。
+> [完整风险和责任边界 / Read before use](DISCLAIMER.md) · [许可 / License](LICENSE) · [反馈 / Issues](https://github.com/qimosakuyu/RazerConfig/issues)
+> Unofficial Windows configuration tool. Settings may be lost or impair input. Offline checks only; no hardware validation.
+
 **v1.0.8 · Windows x64** · [RazerConfig.exe](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.8/RazerConfig.exe) · [SHA256SUMS.txt](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.8/SHA256SUMS.txt) · [Release](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.8)
 
 373,760 B · SHA-256: `8ab765965f6d8d08dd0bccb7c6dbb25ec7448884ef0f5737c9d276a17d88e11a`
