@@ -79,6 +79,8 @@ static Snapshot state;
 static Job job;
 static wchar_t selectedPath[512], synapseConflictProc[80];
 static int busy, online, zh, page, rendering, offline, closing, changePending, dialogOpen, synapseConflictTier;
+/* Set once at startup. Simulating an online UI must never start a real device worker. */
+static int noDeviceSession, blockedMockJob;
 static LONG activeGen;
 static volatile LONG doneGen;
 static int ratePersistPending, ratePersistTarget;
@@ -550,6 +552,7 @@ static void stopTiming(void);
 static void begin(enum Action a) {
     HANDLE thread;
     if (busy || offline) return;
+    if (noDeviceSession) { blockedMockJob = 1; return; }
     if (a == APPLY_CONFIG && job.changed[0]) {
         stopTiming(); KillTimer(root, 10);
         SetWindowTextW(ui(505), tr(L"Rate edit: start a new measurement.", L"回报率已编辑，请重新开始测速。"));
@@ -852,7 +855,7 @@ static void render(void) {
     {
         wchar_t wm[48];
         formatSubtleWatermark(wm, sizeof(wm) / sizeof(wm[0]), zh, state.auth.verified);
-        SetWindowTextW(ui(111), wm);
+        SetWindowTextW(ui(111), offline ? tr(L"qimosakuyu · Simulation",L"qimosakuyu · 模拟数据") : wm);
     }
     if (online && state.battery >= 0) {
         wchar_t detail[70];
@@ -1087,7 +1090,7 @@ static int valueFromUI(int k, int *v) {
     return 1;
 }
 
-static int collectInto(Job *dst) {
+static int collectDraft(Job *dst, int inspect) {
     int k, j, v, cpiDiff = 0, curActive = currentActiveStage(&state);
     int maxDpi = currentMaxDpi();
     int effectiveCount = state.hasDpiStages ? pendingCount : (pendingCount > 0 ? 1 : 0);
@@ -1150,7 +1153,8 @@ static int collectInto(Job *dst) {
         if (needsSensorHook(k) && (state.hook != 1 || !state.valid[k])) continue;
         if (k == 10 && lodChoiceValue() != 3) continue;
         if (k == 2 && frameSyncLocksFps(&state.fs)) {
-            marks[2] = 0; continue;
+            if (!inspect) marks[2] = 0;
+            continue;
         }
         if (k == 2 && choice(202) >= fpsPresetCountForState(&state)) {
             /* Custom/Unlisted placeholder is read-only; do not block other edits or export. */
@@ -1180,15 +1184,17 @@ static int collectInto(Job *dst) {
             dst->changed[k] = !state.valid[k] || v != state.value[k] || state.value[1] != 3;
     }
     {
-        int m = currentCurveMode(), tv;
-        if (online && state.threshOK[m] && threshDirty[m]) {
+        int m = currentCurveMode(), tv, localTh[4];
+        memcpy(localTh,pendingThresh,sizeof localTh);
+        if (online && m>=0 && m<4 && state.threshOK[m] && threshDirty[m]) {
             if (!number(218, 0, CURVE_MAX_THRESHOLD, &tv)) return 0;
-            pendingThresh[m] = tv;
+            localTh[m] = tv;
+            if (!inspect) pendingThresh[m] = tv;
         }
         for (m = 0; m < 4; m++) {
-            if (threshDirty[m] && state.threshOK[m] && pendingThresh[m] != state.thresh[m]) {
+            if (threshDirty[m] && state.threshOK[m] && localTh[m] != state.thresh[m]) {
                 dst->threshChanged[m] = 1;
-                dst->desiredThresh[m] = pendingThresh[m];
+                dst->desiredThresh[m] = localTh[m];
             }
         }
         if (curveDirty && state.customCurveOK) {
@@ -1199,6 +1205,7 @@ static int collectInto(Job *dst) {
     return 1;
 }
 
+static int collectInto(Job *dst) { return collectDraft(dst,0); }
 static int collect(void) { return collectInto(&job); }
 
 #include "curve.c"

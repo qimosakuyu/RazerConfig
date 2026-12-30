@@ -1,4 +1,7 @@
 # RazerConfig 雷蛇全系纯 C 轻量驱动
+
+> **日常主力版 / Main · LAB3 源码候选，非正式发行版** · [版本、校验与适用范围 / Verification](VERIFICATION.md)
+
 > RazerConfig — Lightweight Pure-C Win32 Driver for Razer Mice
 
 ## 1. 仓库定位与硬件范围 / Overview & Hardware Scope
@@ -53,7 +56,7 @@
 ### 2.6 直线修正 / Angle Snapping
 
 - **开了有什么用（ON）**: 开启直线修正：传感器内部算法会把接近水平或垂直的轻微手抖拉直，画直线、拉横向爆头线更稳。
-- **关了有什么用（OFF）**: 关闭直线修正（FPS 推荐）：100% 输出真实手部微调轨迹，斜向微调和精细跟枪完全不被算法干预。
+- **关了有什么用（OFF）**: 关闭直线修正（FPS 推荐）：不主动添加该项直线修正，斜向微调和精细跟枪完全不被算法干预。
 - **专业术语说明**: 使能光学传感器内部直线预测滤波器（PAW3950 寄存器 0:0x56 写入 0x0D，关闭为 0x00），对低幅值正交轴分量施加抑制阈值以拟合水平/垂直直线。
 - **大白话说明**: 开了以后系统会帮你把歪一点的横线/竖线强行掰直，适合绘图或只拉纯水平线；但打 FPS 精细跟枪和斜着拉枪时会感觉被吸附发黏，竞技玩家默认关掉。
 - **English Guide**: **ON:** Enables on-sensor straight-line prediction (PAW3950 reg 0:0x56 = 0x0D) to smooth out minor vertical/horizontal wobble. **OFF (Recommended for FPS):** Raw unmodified 1:1 tracking with zero line magnetism.
@@ -117,63 +120,15 @@
 ### 2.13 本地配置档与离线自检 / Local Profiles & Offline Diagnostics
 
 - **开了有什么用（ON）**: 使用多套配置档与 --selftest：不同游戏一键切换整套参数，并可随时导出诊断日志排查通信问题。
-- **关了有什么用（OFF）**: 单配置即开即用：改完直接关闭软件，零后台常驻进程、零内存占用。
+- **关了有什么用（OFF）**: 单配置即开即用：改完直接关闭软件，退出后无需保持程序窗口打开。
 - **专业术语说明**: 纯 Win32 C 单文件架构（约 315 KB，无 .NET/Electron/常驻服务），支持本地配置持久化与无硬件离线自检（--selftest --zh / --en）。
-- **大白话说明**: 整个驱动就是一个三百多 KB 的小单文件，不装雷云、不开后台服务、不占内存。调完直接关掉就行，也能存几套方案给不同游戏切着用。
+- **大白话说明**: 整个驱动就是一个三百多 KB 的小单文件，日常设置不要求雷云常驻。调完直接关掉就行，也能存几套方案给不同游戏切着用。
 - **English Guide**: **Zero-Bloat Standalone EXE (~315 KB):** Pure Win32 C with no background daemon, no telemetry, multi-profile save/load, and built-in offline diagnostics (--selftest).
 
-## 3. 使用说明与安全回滚 / Usage & Safe Rollback Guide
+## 3. 文件核对与使用边界 / Verification and limits
 
-### 中文使用步骤
-1. 从本仓库 GitHub Releases 下载最新可执行文件，先核对 SHA-256 校验值。
-2. 退出雷云（Razer Synapse）及相关后台服务，避免双驱动争抢 HID 句柄（v1.0.8-rc2 起内置单实例互斥锁、雷云 3/4/2 后台只读检测与写前二次确认，以及按 VID_1532 / 蓝牙 VID&00021532 过滤的事件驱动热插拔监听）。
-3. 双击运行轻量驱动；基础参数（DPI、回报率、LOD、角度校准等）在原厂固件上直接可用；底层 SPI 寄存器 / 帧同步 / 板载持久化需先刷入配套解放固件。
-4. 调完参数后可直接关闭窗口，驱动零后台常驻；如需离线自检，可在终端执行 `--selftest --zh` 或 `--selftest --en`。
+日常调参优先使用 [RazerConfig](https://github.com/qimosakuyu/RazerConfig)，先确认设备型号与连接方式。普通设置不要求更新固件。
 
-### English Quick Start
-1. Download the latest executable from GitHub Releases and verify its SHA-256 checksum.
-2. Exit Razer Synapse and background helper services to prevent HID handle contention (v1.0.8-rc2+ includes a single-instance mutex, read-only Synapse 3/4/2 conflict detection with pre-write confirmation, and VID_1532 / BLE VID&00021532 filtered hotplug notifications).
-3. Launch the standalone executable. Standard settings (DPI, polling rate, LOD, rotation) work on stock firmware; low-level SPI tuning, Frame Sync, and Flash persistence require the paired unlocked firmware.
-4. Close the window after applying settings—zero background processes remain. Run `--selftest --en` in a terminal for offline verification.
+本轮未做真机刷写、断电恢复或回滚验收。请勿运行实验更新器。鼠标本体和接收器不是同一目标；不要凭左右位置选择。遇到型号、文件用途或校验值不符，请停止并保留记录。进度到 100% 不是退出指令；以明确完成提示为准，状态不明时不要强关、断电或反复重试。回滚文件不能保证救回失联设备。
 
-> **验证说明 / Verification Notice**: 所有构建、反汇编/模拟测试及校验均在离线环境完成；未标注实机验证的版本默认 `physical_confirmation: false`，刷机前请务必保留对应官方回滚包。 / All builds, emulation tests, and checksum audits are performed offline; unless explicitly stated otherwise, `physical_confirmation: false`—always keep the stock rollback package on hand.
-
----
-
-## Tier-3 传感器原生解放明细 / Tier-3 Native Sensor Unlock Matrix (PAW3399 & Focus X 26K)
-
-所有寄存器地址与档位均从对应官方原厂固件二进制反汇编实证提取，**绝不混用不兼容的 PAW3950 寄存器，也绝不伪造芯片不支持的 20K/13K 帧率**：
-
-| 传感器家族 / 适用鼠标 | 已解放的原生 SPI 选项（大白话 + 寄存器） | 为什么这样分 / 安全护栏 |
-|---|---|---|
-| **PAW3399 (Focus+ 20K)**<br>毒蝰终极版 (007A/007B)<br>毒蝰 8KHz (0091)<br>炼狱蝰蛇 V2 Pro (007C/007D)<br>炼狱蝰蛇 V2 有线 (0084) | 1. **Motion Sync（运动同步）**：b13:0x48 bit 0（0xDC=关 / 0xDD=开）<br>2. **禁止传感器休眠（常驻唤醒）**：b00:0x40 bit 7（1=强制不休眠 / 0=允许休眠）<br>3. **PAW3399 原生帧率档位**：b07:0x42（0x2F=高速有线 8K 级 / 0x32=标准无线省电档） | 传输层严格白名单放行 0D:48、00:40、07:42，拦截所有 PAW3950 专属寄存器与 Frame Sync 指令；读改写前校验原值 |
-| **Focus X 26K (PAW3395 系)**<br>炼狱蝰蛇 V3 极速版 (00C4/00C5) | 1. **禁止传感器休眠（常驻唤醒）**：b00:0x40 bit 7（1=强制不休眠 / 0=允许休眠）<br>2. **Focus X 26K 原生帧率档位**：b07:0x42 + b06:0x62（0x29/0x20=高帧竞技档 / 0x53/0x10=标准省电档）<br>3. **修复**：移除错误的 b13:0x48 SPI 探测/写入（Focus X 26K 的 Motion Sync 走雷蛇原生 0B:10/0B:90 协议） | 传输层严格白名单放行 00:40、07:42、06:62，探测探针自动改读 00:40；拦截所有不兼容寄存器 |
-
----
-
-## 一张表看懂：怎么区分我的鼠标？（完全不会分不清 / 绝不写错）
-
-每只雷蛇鼠标芯片里都烧录了唯一的硬件身份证号（USB PID）。插上电脑后，**驱动和固件会自动认身份证，绝对不会张冠李戴**：
-
-1. **驱动自动按芯片分流**：RazerConfig 读到 PID 后，自动只显示和放行这颗芯片实证支持的选项；不兼容的寄存器在界面灰掉的同时，**底层传输层也会硬拦截（发包数 = 0）**，物理上不可能写错寄存器。
-2. **刷固件也不会刷错**：每个解锁固件升级器都保留原厂 PID 校验，插错鼠标根本点不亮更新按钮。
-3. **只有 2 个驱动，记一句话就够**：**毒蝰 V4 Pro 用专属的 ViperV4ProConfig.exe，其余所有雷蛇鼠标通吃 RazerConfig.exe**。
-
-| 鼠标型号（硬件 PID） | 芯片平台 | 用哪个驱动 | 对应解锁固件仓库 | 刷完后自动解放的功能（不刷也能用基础 DPI / 回报率 / LOD） |
-|---|---|---|---|---|
-| **毒蝰 V4 Pro** (00E5/00E6) | Focus Pro 50K Gen-3 | **ViperV4ProConfig.exe** | [ViperV4ProFirmwareTools](https://github.com/qimosakuyu/ViperV4ProFirmwareTools) | 原生 1-DPI 精调 + 4 档大白话手感预设（原厂柔稳 / V3P 干脆 / 16K 极脆锁相 / 自由异步裸感）+ 防休眠 + 完整帧同步 |
-| **毒蝰 V3 Pro / 毒蝰 V2 Pro / 毒蝰 Mini SE / 蝰蛇 V3 Pro / 蝰蛇 V3 有线** | PAW3950 (Focus Pro 30K/35K) | **RazerConfig.exe** | [ViperV3ProFirmwareTools](https://github.com/qimosakuyu/ViperV3ProFirmwareTools) / [ViperV2ProFirmwareTools](https://github.com/qimosakuyu/ViperV2ProFirmwareTools) / [ViperMiniSEFirmwareTools](https://github.com/qimosakuyu/ViperMiniSEFirmwareTools) / [DeathAdderV3ProFirmwareTools](https://github.com/qimosakuyu/DeathAdderV3ProFirmwareTools) / [DeathAdderV3WiredFirmwareTools](https://github.com/qimosakuyu/DeathAdderV3WiredFirmwareTools) | **全项解放**：8 档传感器帧率（含 20K / 13K 候选 / 动态）+ 硬件 Frame Sync（**仅毒蝰 V3 Pro 实验版支持**）+ Motion Sync + 防休眠 + 直线修正 + CPI 降档 + 落地恢复 + 静止死区 + 高 DPI 平滑 |
-| **炼狱蝰蛇 V4 Pro** (00BE/00BF) | PAW3950 (Focus Pro 45K Gen-2) | **RazerConfig.exe** | [DeathAdderV4ProFirmwareTools](https://github.com/qimosakuyu/DeathAdderV4ProFirmwareTools) | **仅原厂支持项**：配套固件仓目前仅提供 SUIT `#radio` 离线阈值差分，暂不含 `0B:86` 实时 SPI 钩子与帧同步 |
-| **毒蝰有线版** (0078) | PMW3389 | **RazerConfig.exe** | [ViperWiredFirmwareTools](https://github.com/qimosakuyu/ViperWiredFirmwareTools) | **自动识别为 PMW3389**：硬件角度旋转微调（±30°）+ 防休眠 + 直线修正 + 静默高度（LOD）；RAM 仅限当前会话 |
-| **毒蝰终极版** (007A/007B)<br>**毒蝰 8KHz** (0091)<br>**蝰蛇 V2 Pro** (007C/007D)<br>**蝰蛇 V2 有线** (0084) | PAW3399 (Focus+ 20K) | **RazerConfig.exe** | [ViperUltimateFirmwareTools](https://github.com/qimosakuyu/ViperUltimateFirmwareTools) / [Viper8KFirmwareTools](https://github.com/qimosakuyu/Viper8KFirmwareTools) / [DeathAdderV2ProFirmwareTools](https://github.com/qimosakuyu/DeathAdderV2ProFirmwareTools) / [DeathAdderV2WiredFirmwareTools](https://github.com/qimosakuyu/DeathAdderV2WiredFirmwareTools) | **自动识别为 PAW3399**：Motion Sync（0D:48）+ 禁止传感器休眠（00:40）+ PAW3399 原生 2 档帧率（0x2F 高速 8K 级 / 0x32 标准无线档） |
-| **蝰蛇 V3 极速版** (00C4/00C5) | Focus X 26K (PAW3395 系) | **RazerConfig.exe** | [DeathAdderV3HyperSpeedFirmwareTools](https://github.com/qimosakuyu/DeathAdderV3HyperSpeedFirmwareTools) | **自动识别为 Focus X 26K**：禁止传感器休眠（00:40）+ Focus X 26K 原生 2 档帧率（0x29 高帧竞技档 / 0x53 标准省电档）+ 原生协议 Motion Sync |
-| **其余 75+ 款雷蛇鼠标 / 接收器（总计 91 个 PID）** | 原厂通用协议 | **RazerConfig.exe** | 无需刷固件 | 自动只开原厂安全项（DPI / 回报率 / LOD / 电量 / 休眠 / 按键），高级 SPI 全部锁定防误写 |
-
----
-
-### 本版校验信息（当前预发布 v1.0.8-rc2 / 正式版 v1.0.7）
-- **当前构建（v1.0.8-rc2，未做真机）**：`RazerConfig.exe`（332,800 字节，AMD64 静态链接单文件，ASLR/DEP 加固）
-  - SHA-256：`393E5277131963C92A98F4888FCCC6C6BC0E86BB72F9DAAFAFE35839B7B95DCA`
-  - 离线验收：check-settings 4638/4638、check-transport 286/286、check-polling 25/25、check-tools-extra 16/16、PID 矩阵 91/91（413 次回报率切换 0 失败）、--selftest --en/--zh 全部通过（`-Wall -Wextra -Werror` 0 警告，含 3 道护栏 10 项离线断言；注：尚未做实体鼠标真机联调）。
-- **公开正式版（v1.0.7）**：`RazerConfig.exe`（320,512 字节），SHA-256：`393E5277131963C92A98F4888FCCC6C6BC0E86BB72F9DAAFAFE35839B7B95DCA`
-
+For everyday settings use RazerConfig. No physical flashing or recovery was verified in this review. Do not run experimental updaters. Identify the actual target, not a tab position. A matching digest confirms file identity only. A progress percentage is not permission to exit; wait for an explicit completion message. Do not force-close, disconnect, or retry on ambiguous status. Rollback is not guaranteed recovery.

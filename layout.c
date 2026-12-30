@@ -28,16 +28,21 @@ static int layoutCount, layoutChinese, layoutScale;
 static HWND layoutRoot;
 static HFONT layoutFont;
 
+static int layoutOverrideDpi;
 static int layoutDpi(void)
 {
     HDC dc = GetDC(NULL);
     int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSY) : 96;
     RECT wa = {0};
     if (dc) ReleaseDC(NULL, dc);
+    if (layoutOverrideDpi) dpi = layoutOverrideDpi;
     if (dpi <= 0) dpi = 96;
     /* Keep the full window (including bottom Apply/Export/Import buttons)
        inside the primary work area even on 1080p screens at 150% DPI. */
-    if (SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) {
+    MONITORINFO mi;
+    mi.cbSize = sizeof mi;
+    if (layoutRoot && GetMonitorInfoW(MonitorFromWindow(layoutRoot,MONITOR_DEFAULTTONEAREST),&mi)) wa=mi.rcWork;
+    if (wa.right>wa.left || SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0)) {
         int maxH = (wa.bottom - wa.top) - 48;
         int maxW = (wa.right - wa.left) - 48;
         int wantH = MulDiv(437, 13 * dpi, 8 * 96);
