@@ -1,6 +1,6 @@
 # RazerConfig 雷蛇全系纯 C 轻量驱动
 
-> **日常主力版 / Main · LAB3 源码候选，非正式发行版** · [版本、校验与适用范围 / Verification](VERIFICATION.md)
+> **日常主力版 / Main · v1.0.8 正式版** · [版本、校验与适用范围 / Verification](VERIFICATION.md)
 
 > RazerConfig — Lightweight Pure-C Win32 Driver for Razer Mice
 
