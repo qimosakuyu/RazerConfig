@@ -42,7 +42,7 @@
 ### 2.4 硬件移动同步 / Motion Sync (USB/RF Sync)
 
 - **开了有什么用（ON）**: 开启 Motion Sync：设计目标是让传感器采样与 USB/无线轮询节拍对齐；实际同步行为、轨迹平滑度和抖动变化尚未完成真机测量。
-- **关了有什么用（OFF）**: 关闭 Motion Sync：传感器按自身自由频率出数，主机来查就直接拿最新值，理论极限延迟可少约半个轮询周期（8000Hz 下平均约 0.06ms / 最坏 0.125ms，1000Hz 下平均约 0.5ms / 最坏 1.0ms）。
+- **关了有什么用（OFF）**: 源码选择异步采样候选；0.06/0.125ms（8000Hz）及 0.5/1.0ms（1000Hz）仅为理想相位估算，不是端到端延迟测量。
 - **专业术语说明**: 该配置旨在将光学传感器 SPI 帧采样周期与 USB SOF / 2.4GHz 射频发包时钟对齐，以降低采样时钟与轮询时钟不同步造成的拍频抖动（Polling Interval Jitter）；实际效果和相位等待需真机测量。
 - **大白话说明**: 该选项的设计取舍是同步节拍与异步输出；实际跟枪平滑度、延迟差异及不同回报率下的主观感受均未实测，不据此给出竞技场景推荐。
 - **English Guide**: **ON:** Intended to phase-align sensor SPI sampling with USB/RF polling intervals; jitter and tracking effects have not been hardware-verified. **OFF:** Theoretical phase estimates are not end-to-end latency measurements.
@@ -52,23 +52,23 @@
   - **PAW3950（`DEV_SPI_ALLOW`）**：提供 8 个传感器扫描帧率预设（`07:42 / 06:53 / 06:62`），包括 **20,000 FPS**（`0x11,1,1`）、**13,000 FPS 候选**（`0x1A,1,1`）、**动态**（`0x28,3,2`）、**出厂高帧**（`0x14,1,1`）以及 4 个原厂运行时模式表档位；其中**仅毒蝰 V3 Pro 实验固件**额外支持硬件帧同步（Frame Sync）闭环锁定。
   - **PAW3399（`DEV_SPI_PAW3399`）**：提供 2 档原生扫描帧率切换（`07:42`：**高速有线档 0x2F** vs **标准无线档 0x32**）。
   - **Focus X 26K（`DEV_SPI_FOCUSX26K`）**：提供 2 档原生扫描帧率切换（`07:42 + 06:62`：**高帧竞技档 0x29/0x20** vs **标准省电档 0x53/0x10**）。
-- **关了有什么用（OFF）**: 切回动态/标准档或关闭帧同步后，传感器恢复原厂节能变频策略，无线续航明显更长。
+- **关了有什么用（OFF）**: 源码选择动态/标准档候选；实体设备是否恢复原厂变频策略及无线续航变化均未实测。
 - **大白话解释**: 打 FPS 追求微调和起手最跟手，直接切高帧档；无线日常办公想省电，切回动态或标准档。
 
 ### 2.6 直线修正 / Angle Snapping
 
 - **开了有什么用（ON）**: 开启直线修正：该配置旨在启用传感器直线修正；实际滤波强度、轨迹变化和绘图/游戏效果未实测。
-- **关了有什么用（OFF）**: 关闭直线修正（FPS 推荐）：不主动添加该项直线修正，斜向微调和精细跟枪完全不被算法干预。
-- **专业术语说明**: 使能光学传感器内部直线预测滤波器（PAW3950 寄存器 0:0x56 写入 0x0D，关闭为 0x00），对低幅值正交轴分量施加抑制阈值以拟合水平/垂直直线。
-- **大白话说明**: 开了以后系统会帮你把歪一点的横线/竖线强行掰直，适合绘图或只拉纯水平线；但打 FPS 精细跟枪和斜着拉枪时会感觉被吸附发黏，竞技玩家默认关掉。
-- **English Guide**: **ON:** Enables on-sensor straight-line prediction (PAW3950 reg 0:0x56 = 0x0D) to smooth out minor vertical/horizontal wobble. **OFF (Recommended for FPS):** Raw unmodified 1:1 tracking with zero line magnetism.
+- **关了有什么用（OFF）**: 源码选择关闭直线修正候选值；是否仍存在其他传感器/固件滤波，以及轨迹变化均未测量，不作 FPS 推荐。
+- **专业术语说明**: 源码映射 PAW3950 `00:56` 的 `0x0D/0x00` 候选值；内部滤波算法、阈值与实际轨迹变化未通过硬件验证。
+- **大白话说明**: 该选项旨在请求改变直线修正设置；绘图效果、斜向轨迹变化及竞技影响均未测量，不作使用推荐。
+- **English Guide**: **ON:** Requests PAW3950 angle-snapping setting (`00:56 = 0x0D`). Hardware filtering and tracking effects are **NOT VERIFIED**. **OFF:** Selects the source-mapped disabled value; raw 1:1 tracking is not guaranteed.
 
 ### 2.7 禁用传感器休眠 / Disable Sensor Rest Mode
 
 - **开了有什么用（ON）**: 开启禁用休眠：该设置旨在请求禁用传感器 Rest 状态；实体设备是否接受、是否仍进入低功耗状态及唤醒延迟变化尚未验证。
 - **关了有什么用（OFF）**: 关闭禁用休眠（原厂默认）：原厂模式可能允许传感器进入低功耗状态；具体休眠条件、唤醒行为和续航变化未实测。
 - **专业术语说明**: 置位传感器寄存器 `0:0x40` bit 7 的配置请求，意图是影响 Run/Rest 状态转换；是否阻止进入 Rest 状态及首帧唤醒延迟是否变化，需要真机测量。
-- **大白话说明**: 打狙架点不动时，原厂鼠标过一会儿会让传感器打个盹，突然出人拉枪那一下会慢半拍。开了禁用休眠就是让传感器一直瞪大眼睛不睡觉，架枪秒拉最跟手；代价是无线掉电会明显变快。
+- **大白话说明**: 该选项旨在请求改变传感器 Run/Rest 状态；是否减少唤醒延迟、是否增加无线功耗及幅度均未实测，不承诺“秒拉”或具体续航损失。
 - **English Guide**: **ON:** Requests a change to the sensor Run/Rest setting (sensor reg 0:0x40 bit 7); actual state transitions, wake-up latency and battery effects have not been hardware-verified. **OFF (Stock):** Runtime behavior remains device-dependent.
 
 ### 2.8 高 DPI 平滑（波纹控制） / High-DPI Smoothing & Ripple Control（`0D:4F`，PAW3950 专属 4 档）
@@ -93,31 +93,31 @@
 - **关了有什么用（OFF）**: 设为 0°（原厂默认）：按传感器物理安装方向直接输出坐标。
 - **专业术语说明**: 在固件或驱动管线中对原始 (dX, dY) 位移矢量施加二维旋转矩阵变换，修正握姿倾角带来的横向扫动斜率偏差。
 - **大白话说明**: 很多人握鼠标其实微微歪着几度，横着拉枪准星会斜着往上或往下飘。调一下角度校准就能把歪掉的拉枪线掰平；习惯原始手感的保持 0 度即可。
-- **English Guide**: **Non-Zero Angle:** Applies a 2D rotation correction to raw (dX, dY) motion to compensate for natural wrist tilt. **0° (Off):** Raw physical sensor orientation.
+- **English Guide**: **Non-Zero Angle:** Applies a 2D coordinate transform in the driver path; actual angle precision and screen trajectory require hardware/user testing. **0° (Off):** Selects the neutral transform.
 
 ### 2.10 Tier-3 原生寄存器白名单模式 / PAW3399 (DEV_SPI_PAW3399) & Focus X 26K (DEV_SPI_FOCUSX26K)
 
-- **开了有什么用（ON）**: 在 RazerConfig v1.0.7 中自动识别 6 款 PAW3399 设备（DEV_SPI_PAW3399）与 2 款 Focus X 26K 设备（DEV_SPI_FOCUSX26K），按反汇编验证的原厂寄存器白名单精准开放防休眠（00:40）、原生帧率档（PAW3399 07:42；Focus X 26K 07:42+06:62）及 PAW3399 移动同步（0D:48），自动屏蔽不兼容的 PAW3950 专属寄存器写入。
+- **开了有什么用（ON）**: 源码按 PID/能力标志区分 PAW3399、Focus X 26K 与 PAW3950，并在传输层限制相应寄存器候选；设备识别准确性、白名单覆盖完整性及功能生效情况尚未完成全型号真机验证。
 - **关了有什么用（OFF）**: 若用错不支持该芯片的旧工具强写 PAW3950 寄存器：可能导致传感器异常或死机（必须重插复位）。
-- **专业术语说明**: PAW3399（Focus+ 20K）与 Focus X 26K 的寄存器地址映射与 PAW3950 不同。RazerConfig v1.0.7 通过 DEV_SPI_PAW3399 与 DEV_SPI_FOCUSX26K 能力标志位在传输层与 UI 层双重白名单隔离，确保仅下发经过验证的安全 SPI 指令。
-- **大白话说明**: 老一代 Focus+ 20K（PAW3399）和 Focus X 26K 跟新款 3950 芯片内部菜单不一样。驱动会自动认出芯片型号，把防休眠和原生高帧率等安全选项全开给你，同时挡住不兼容的 3950 寄存器防止写卡死。
-- **English Guide**: **Enabled Automatically in RazerConfig v1.0.7:** Splits legacy Tier-3 devices into DEV_SPI_PAW3399 (6 PIDs) and DEV_SPI_FOCUSX26K (2 PIDs), unlocking verified Prevent Sleep (00:40), native FPS presets (07:42 / 06:62), and PAW3399 Motion Sync (0D:48) while blocking incompatible PAW3950-only writes.
+- **专业术语说明**: 源码使用 `DEV_SPI_PAW3399` 与 `DEV_SPI_FOCUSX26K` 能力标志实施分支和写入白名单；这证明代码存在隔离逻辑，不等于已对全部实体型号完成安全验证。
+- **大白话说明**: 驱动源码按设备 PID/能力标志选择不同配置页与寄存器白名单；实际识别结果、设备端接受情况及误写防护效果仍需逐型号真机验证。
+- **English Guide**: Source code separates `DEV_SPI_PAW3399` and `DEV_SPI_FOCUSX26K` device branches and applies register allowlists. Per-model identification, allowlist completeness, hardware acceptance, and feature effects are **NOT VERIFIED**.
 
 ### 2.11 无线休眠与低电量模式 / Wireless Sleep & Low-Power Threshold
 
-- **开了有什么用（ON）**: 设置较短休眠时间与合理低电量阈值：离开电脑时自动省电，电量告急时提醒充电。
-- **关了有什么用（OFF）**: 拉长休眠时间或关闭低电降频：避免打游戏暂停间隙突然休眠或低电量时性能被偷偷砍半。
+- **开了有什么用（ON）**: 源码提供休眠超时与低电量阈值设置入口；设备端是否采用这些阈值、实际休眠/提醒行为及功耗变化均未验证。
+- **关了有什么用（OFF）**: 源码允许调整休眠超时/低电量阈值；游戏暂停期间的休眠行为和低电量性能变化未实测。
 - **专业术语说明**: 配置无线鼠标 MCU 进入深度休眠的空闲超时（分钟）以及触发低电量节电模式的电池百分比阈值。
-- **大白话说明**: 管鼠标闲着多久开始睡觉、剩多少电开始省电。打排位怕切出去回个消息鼠标睡着，就把休眠时间拉长点。
-- **English Guide**: **Configured:** Balances wireless battery endurance with idle timeout and low-battery alerts. **Extended / High Threshold:** Prevents unintended sleep or power-saving throttling mid-match.
+- **大白话说明**: 这些字段旨在配置空闲超时和低电量阈值；是否由当前型号固件采用、是否改变睡眠或续航均未验证。
+- **English Guide**: Source exposes idle-timeout and low-battery threshold fields. Device-firmware support, sleep behavior, alerts, and power effects are **NOT VERIFIED**.
 
 ### 2.12 自定义灵敏度曲线 / Custom Sensitivity Curve
 
 - **开了有什么用（ON）**: 开启自定义曲线：按手速分段动态调整等效灵敏度（类似 RawAccel 思路），慢速稳健微调、快速大角度转身兼得。
-- **关了有什么用（OFF）**: 关闭曲线（竞技主流推荐）：全程线性 1:1 输出，最利于形成固定距离的甩枪肌肉记忆。
+- **关了有什么用（OFF）**: 源码选择线性增益候选；端到端输入路径与实际 1:1 轨迹仍需测试，不作竞技推荐。
 - **专业术语说明**: 根据瞬时位移速率在驱动配置层面映射非线性增益曲线，实现低速低敏与高速高敏的连续过渡。
-- **大白话说明**: 开了就是慢甩慢、快甩快，适合低敏玩家又想轻松 180 度转身；大部分 FPS 玩家还是习惯关掉，保持纯线性 1:1。
-- **English Guide**: **ON:** Applies a velocity-based sensitivity curve for steady slow tracking and fast 180° turns. **OFF (Standard FPS):** Pure 1:1 linear input.
+- **大白话说明**: 该选项旨在按移动速度改变驱动侧增益；曲线响应、延迟、精度和玩家适应性均未测量，不作游戏场景推荐。
+- **English Guide**: Source includes a velocity-based sensitivity-curve path. End-to-end input behavior, latency, precision, and game suitability are **NOT VERIFIED**.
 
 ### 2.13 本地配置档与离线自检 / Local Profiles & Offline Diagnostics
 
