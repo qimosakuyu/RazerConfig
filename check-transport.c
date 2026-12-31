@@ -505,12 +505,18 @@ int main(void) {
         activePid = 0x00DF; activeDev = lookupRazerDevice(0x00DF);
         packets = 0; reply = 25;
         CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 2);
+        /* Ambiguous status 0/1 after SET: return inconclusive, never resend the write. */
         packets = 0; reply = 26;
-        CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 2 && st == 2);
+        CHECK(!commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 0);
         packets = 0; reply = 27;
-        CHECK(!commandStatus(0, 5, p5, 1, out, &st) && packets == 3 && st == 0);
+        CHECK(!commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 0);
         packets = 0; reply = 28;
-        CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 2 && st == 2);
+        CHECK(!commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 1);
+        /* Read-only requests may retry those statuses and then accept the matching ACK. */
+        packets = 0; reply = 26;
+        CHECK(commandStatus(0, 0x85, p5, 1, out, &st) && packets == 2 && st == 2);
+        packets = 0; reply = 28;
+        CHECK(commandStatus(0, 0x85, p5, 1, out, &st) && packets == 2 && st == 2);
         packets = 0; reply = 29;
         CHECK(commandStatus(0, 5, p5, 1, out, &st) && packets == 1 && st == 2);
         activePid = 0x00C1; activeDev = lookupRazerDevice(0x00C1);
