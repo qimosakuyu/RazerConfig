@@ -13,12 +13,14 @@
 
 ## 2. 功能详解（开/关对比 + 专业术语 + 大白话 + English）
 
+> **验证边界 / Evidence boundary:** 以下内容说明配置项的设计意图与协议映射，不是实测效果或兼容性承诺。本仓库本批仅有离线验证，未完成真机功能、延迟、表面兼容性、功耗/续航、睡眠唤醒或断电保持测试。请勿将“开/关有什么用”理解为已测得的性能结论。
+
 ### 2.1 回报率 / Polling Rate (125Hz - 8000Hz)
 
 - **开了有什么用（ON）**: 提高回报率（如 2000Hz / 4000Hz / 8000Hz）：鼠标向电脑汇报坐标的间隔缩短（8000Hz 为 0.125ms 一次），高刷显示器下准星拖影与输入抖动更小。
-- **关了有什么用（OFF）**: 降低回报率（如 1000Hz / 500Hz）：USB 中断占用与 CPU 唤醒频率大幅下降，无线鼠标续航显著变长，老游戏或弱 CPU 不易掉帧。
+- **关了有什么用（OFF）**: 降低回报率会减少报告频率；CPU 占用、无线功耗、续航和老游戏兼容性变化取决于设备、主机与固件，本仓库未完成这些项目的真机测量。
 - **专业术语说明**: 控制 USB HID 中断端点或 2.4GHz 接收器的轮询周期（1000Hz=1.0ms，4000Hz=0.25ms，8000Hz=0.125ms）。高轮询率可压缩采样与帧提交之间的相位量化误差，但对主机 USB 控制器中断调度和无线射频发射占空比要求更高。
-- **大白话说明**: 数字越高，鼠标往电脑传坐标越勤快，高刷屏甩枪更丝滑；但越费电、也更吃 CPU。无线日常 2000Hz/4000Hz 最均衡，1000Hz 最省电稳妥，8000Hz 适合高配高刷硬核 FPS。
+- **大白话说明**: 较高回报率缩短报告间隔，但实际输入体验、CPU 负载和耗电变化取决于主机与无线链路；此处不提供未经测量的最佳档位推荐。
 - **English Guide**: **Higher (2000Hz–8000Hz):** Shortens USB/RF report intervals down to 0.125ms for lower input jitter on high-refresh monitors, at the cost of higher CPU interrupt load and faster wireless battery drain. **Lower (500Hz–1000Hz):** Maximizes battery life and game compatibility with minimal CPU overhead.
 
 ### 2.2 DPI / CPI 档位与独立 X/Y 轴 / DPI Stages & Independent X/Y
@@ -31,19 +33,19 @@
 
 ### 2.3 抬鼠高度与非对称中止 / Lift-Off Distance (LOD) & Asymmetric Cut-Off
 
-- **开了有什么用（ON）**: 设为低档（1mm）或开启非对称中止：抬起鼠标复位时传感器更快停止追踪，且放下（Landing）高度可单独设得更低，减少抬鼠二次落点时的准星微跳。
-- **关了有什么用（OFF）**: 设为默认/高档或关闭非对称中止：对粗糙布垫、玻璃垫或厚脚贴兼容性最好，不会出现快速扫鼠时突然断触丢帧。
+- **开了有什么用（ON）**: 设为低档（1mm）或开启非对称中止：该设置旨在调整抬起停止追踪与放下恢复追踪的阈值；实际触发高度、表面兼容性及准星微跳变化尚未完成真机验证。
+- **关了有什么用（OFF）**: 设为默认/高档或关闭非对称中止：不同鼠垫、脚贴和传感器状态下的兼容性未实测，不保证不会出现断触或丢帧。
 - **专业术语说明**: 调节传感器光学表面检测阈值（Lift-Off / Landing Cut-Off Height）。非对称中止允许抬起停止追踪距离大于落下恢复追踪距离，从而抑制高速抬放复位阶段的伪位移脉冲。
 - **大白话说明**: 低 LOD 让鼠标一离开垫子就立刻停住，抬鼠回中不飘准星；但垫子表面纹理特殊或脚贴太厚时，调太低可能断触，关掉非对称或调高一档就稳了。
 - **English Guide**: **Low / Asymmetric ON:** Stops tracking immediately on lift and delays re-engagement on landing to prevent cursor jitter during mouse resets. **Default / Asymmetric OFF:** Best surface tolerance for textured pads, glass pads, or thicker skates.
 
 ### 2.4 硬件移动同步 / Motion Sync (USB/RF Sync)
 
-- **开了有什么用（ON）**: 开启 Motion Sync：传感器每次采样都对齐 USB/无线轮询节拍，微调和慢速跟枪的轨迹极其平滑均匀，消除采样与回报错位带来的微抖。
+- **开了有什么用（ON）**: 开启 Motion Sync：设计目标是让传感器采样与 USB/无线轮询节拍对齐；实际同步行为、轨迹平滑度和抖动变化尚未完成真机测量。
 - **关了有什么用（OFF）**: 关闭 Motion Sync：传感器按自身自由频率出数，主机来查就直接拿最新值，理论极限延迟可少约半个轮询周期（8000Hz 下平均约 0.06ms / 最坏 0.125ms，1000Hz 下平均约 0.5ms / 最坏 1.0ms）。
-- **专业术语说明**: 将光学传感器 SPI 帧采样周期与 USB SOF / 2.4GHz 射频发包时钟锁相，消除采样时钟与轮询时钟不同步导致的拍频抖动（Polling Interval Jitter），代价是引入不超过半个轮询周期的确定性相位等待延迟。
-- **大白话说明**: 开了以后传感器踩着电脑节奏交作业，跟枪丝滑不抖；关了就是不等节拍直接抢跑，极客测试延迟略低一点点，但在 2K/4K/8K 回报率下这个延迟差几乎感觉不到，追求稳健跟枪建议开。
-- **English Guide**: **ON:** Phase-locks sensor SPI sampling to USB/RF polling intervals, eliminating beat-frequency jitter for ultra-smooth tracking. **OFF:** Runs unsynchronized for ~0.5 poll period lower theoretical latency (0.5ms @ 1kHz, 0.06ms @ 8kHz) with slightly less uniform intervals.
+- **专业术语说明**: 该配置旨在将光学传感器 SPI 帧采样周期与 USB SOF / 2.4GHz 射频发包时钟对齐，以降低采样时钟与轮询时钟不同步造成的拍频抖动（Polling Interval Jitter）；实际效果和相位等待需真机测量。
+- **大白话说明**: 该选项的设计取舍是同步节拍与异步输出；实际跟枪平滑度、延迟差异及不同回报率下的主观感受均未实测，不据此给出竞技场景推荐。
+- **English Guide**: **ON:** Intended to phase-align sensor SPI sampling with USB/RF polling intervals; jitter and tracking effects have not been hardware-verified. **OFF:** Theoretical phase estimates are not end-to-end latency measurements.
 
 ### 2.5 硬件帧同步与传感器高帧率预设 / Hardware Frame Sync & Sensor FPS Presets
 - **开了有什么用（ON）**:
@@ -55,7 +57,7 @@
 
 ### 2.6 直线修正 / Angle Snapping
 
-- **开了有什么用（ON）**: 开启直线修正：传感器内部算法会把接近水平或垂直的轻微手抖拉直，画直线、拉横向爆头线更稳。
+- **开了有什么用（ON）**: 开启直线修正：该配置旨在启用传感器直线修正；实际滤波强度、轨迹变化和绘图/游戏效果未实测。
 - **关了有什么用（OFF）**: 关闭直线修正（FPS 推荐）：不主动添加该项直线修正，斜向微调和精细跟枪完全不被算法干预。
 - **专业术语说明**: 使能光学传感器内部直线预测滤波器（PAW3950 寄存器 0:0x56 写入 0x0D，关闭为 0x00），对低幅值正交轴分量施加抑制阈值以拟合水平/垂直直线。
 - **大白话说明**: 开了以后系统会帮你把歪一点的横线/竖线强行掰直，适合绘图或只拉纯水平线；但打 FPS 精细跟枪和斜着拉枪时会感觉被吸附发黏，竞技玩家默认关掉。
@@ -63,18 +65,18 @@
 
 ### 2.7 禁用传感器休眠 / Disable Sensor Rest Mode
 
-- **开了有什么用（ON）**: 开启禁用休眠：传感器永不进入 Rest1/Rest2/Rest3 低功耗降频态，架枪几秒不动再瞬间拉枪零唤醒延迟。
-- **关了有什么用（OFF）**: 关闭禁用休眠（原厂默认）：鼠标静止片刻后自动降频休眠，大幅延长无线续航，轻微移动即可唤醒。
-- **专业术语说明**: 置位光学传感器休眠禁止标志位（传感器寄存器 0:0x40 bit7 对应 Run/Rest 休眠控制位），阻止内部状态机从 Run 态切入低帧率 Rest 态，彻底消除静止架点后的首帧唤醒延迟。
+- **开了有什么用（ON）**: 开启禁用休眠：该设置旨在请求禁用传感器 Rest 状态；实体设备是否接受、是否仍进入低功耗状态及唤醒延迟变化尚未验证。
+- **关了有什么用（OFF）**: 关闭禁用休眠（原厂默认）：原厂模式可能允许传感器进入低功耗状态；具体休眠条件、唤醒行为和续航变化未实测。
+- **专业术语说明**: 置位传感器寄存器 `0:0x40` bit 7 的配置请求，意图是影响 Run/Rest 状态转换；是否阻止进入 Rest 状态及首帧唤醒延迟是否变化，需要真机测量。
 - **大白话说明**: 打狙架点不动时，原厂鼠标过一会儿会让传感器打个盹，突然出人拉枪那一下会慢半拍。开了禁用休眠就是让传感器一直瞪大眼睛不睡觉，架枪秒拉最跟手；代价是无线掉电会明显变快。
-- **English Guide**: **ON:** Forces the sensor to stay in active Run mode (sensor reg 0:0x40 bit7), eliminating wake-up lag after holding an angle stationary. **OFF (Stock):** Allows automatic Rest1/2/3 sleep states for much longer wireless battery life.
+- **English Guide**: **ON:** Requests a change to the sensor Run/Rest setting (sensor reg 0:0x40 bit 7); actual state transitions, wake-up latency and battery effects have not been hardware-verified. **OFF (Stock):** Runtime behavior remains device-dependent.
 
 ### 2.8 高 DPI 平滑（波纹控制） / High-DPI Smoothing & Ripple Control（`0D:4F`，PAW3950 专属 4 档）
 - **全部可选档位**: 不是简单的开/关，而是 4 档分级调节（`0D:4F` mask `0x83`）：**全关 Raw（`0x00`）**、**轻度原厂（`0x80`）**、**中度（`0x81`）**、**重度（`0x82`）**。
 - **大白话解释**: 平时用 400/800/1600/3200 DPI 打游戏直接选 **全关 Raw**，零滤波延迟最干脆；只有在超高 DPI（如 6400+）觉得光标有细微锯齿抖动时，再按需切到中度或重度平滑。
 
 ### 2.8.1 动态降频抑制 / CPI Downshift Disable（`05:44` bit6，PAW3950 专属）
-- **默认（bit6=0）vs 关闭降频（bit6=1，掩码 `0x40`）**: 禁止 PAW3950 在低速微动时自动下调内部跟踪倍率，消除极慢速微调准星时的“发肉感”，让慢拉与快甩手感一致。RazerConfig 对所有位域寄存器（`0D:48` bit0、`05:44` bit6、`06:6B` 掩码 `0x3F`、`0D:4F` 掩码 `0x83`、`00:40` bit7）均执行按位读改写（RMW），安全保留其余原厂位（例如炼狱蝰蛇 V3 有线版 `05:44=0x45` 的低位 `0x05`）。
+- **默认（bit6=0）vs 关闭降频（bit6=1，掩码 `0x40`）**: 该配置用于请求调整 PAW3950 低速微动时的内部跟踪倍率。是否改变动态降频、慢速跟踪表现或功耗尚未完成真机验证。RazerConfig 对所列位域执行按位读改写（RMW），设计上保留其他位；实际设备行为仍需验证。
 - **重要边界（炼狱蝰蛇 V4 Pro · `00BE/00BF`）**: `DeathAdderV4ProFirmwareTools` 当前仅提供离线 SUIT 补丁、**不含 `0B:86` 实时 SPI 钩子**，且 `devices.c` 未对 `00BE/00BF` 开放 `DEV_SPI_ALLOW`，因此上述 8 项实时 SPI 调参暂不适用于炼狱蝰蛇 V4 Pro。
 
 ### 2.8.2 落地响应 / Landing Response（`0C:4D + 18:54`，PAW3950 专属 4 档）
