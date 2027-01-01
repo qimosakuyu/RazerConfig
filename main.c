@@ -41,6 +41,7 @@ typedef struct {
     int activeStage, activeStageOK, rateStored, rateStoredOK;
     PollingState polling;
     int maxDpi, maxPollingHz, isWireless, hasReceiver, hasBattery, hasRxLed, isDryCell, isBluetooth, isRxPollingProxy, spiAllowed, spiPaw3399, spiFocusX26k, spiPmw3389, hasAsymLod, hasPollingV2, hasPollingV2Stored, hasDpiStages, hasDynSens, mapCount;
+    int usbSpeed;
     int hook;
     FrameSyncInfo fs;
     AuthFingerprintInfo auth;
@@ -201,6 +202,31 @@ static void applyDeviceCapsForPid(Snapshot *s, int pid) {
     s->spiPmw3389 = (findKnownRazerDevice(pid) != NULL) && devHasCap(dev, DEV_SPI_PMW3389);
 }
 
+static int isUsbSpeedDegraded(const Snapshot *s) {
+    return s && !s->isBluetooth && s->maxPollingHz > 1000 &&
+           (s->usbSpeed == USB_SPEED_LOW || s->usbSpeed == USB_SPEED_FULL);
+}
+
+static const wchar_t *usbSpeedLabel(const Snapshot *s) {
+    if (!s || s->isBluetooth) return NULL;
+    switch (s->usbSpeed) {
+    case USB_SPEED_LOW:
+        return isUsbSpeedDegraded(s)
+            ? tr(L"USB 1.1 Low-Speed (1K cap)", L"USB 1.1 低速 (限1K)")
+            : tr(L"USB 1.1 Low-Speed", L"USB 1.1 低速");
+    case USB_SPEED_FULL:
+        return isUsbSpeedDegraded(s)
+            ? tr(L"USB 1.1 Full-Speed (1K cap)", L"USB 1.1 全速 (限1K)")
+            : tr(L"USB 1.1 Full-Speed", L"USB 1.1 全速");
+    case USB_SPEED_HIGH:
+        return tr(L"USB 2.0 High-Speed", L"USB 2.0 高速");
+    case USB_SPEED_SUPER:
+        return tr(L"USB 3.x SuperSpeed", L"USB 3.x 超高速");
+    default:
+        return NULL;
+    }
+}
+
 static int currentMaxDpi(void) {
     return (state.maxDpi >= 100) ? state.maxDpi : 16000;
 }
@@ -242,6 +268,7 @@ static void readReceiverInfo(Snapshot *s) {
 static void readAll(Snapshot *s) {
     memset(s, 0, sizeof *s);
     applyDeviceCapsForPid(s, connectedPid());
+    s->usbSpeed = connectedUsbSpeed();
     s->battery = -1; s->charge = -1; s->rxConn = -1; s->rxSlots = -1;
     s->fwOK = mouseVersion(s->fw);
     if (!s->fwOK) {
@@ -527,6 +554,8 @@ static void renderRateReadback(void) {
     else
         formatArray(text, tr(L"%04X %ls | Read %d Hz", L"%04X %ls | 回读 %d Hz"),
                     state.pid, route, state.value[0]);
+    if (isUsbSpeedDegraded(&state))
+        appendWide(text, sizeof(text) / sizeof(text[0]), tr(L" | USB 1.1 1K cap", L" | USB 1.1 限1K"));
     SetWindowTextW(ui(110), text);
 }
 
@@ -840,6 +869,13 @@ static void render(void) {
         else
             formatArray(s, L"%ls  •  %u.%u  •  %ls", model, state.fw[0], state.fw[1],
                         state.isWireless ? tr(L"Wireless", L"无线") : tr(L"Wired", L"有线"));
+        {
+            const wchar_t *spd = usbSpeedLabel(&state);
+            if (spd) {
+                appendWide(s, sizeof(s) / sizeof(s[0]), L"  •  ");
+                appendWide(s, sizeof(s) / sizeof(s[0]), spd);
+            }
+        }
         if (isV4pPid(state.pid) && state.fwOK && v4pPlanFirmwareMigration(state.fw[0], state.fw[1], state.fw[2], 1, 13, 0))
             appendWide(s, sizeof(s) / sizeof(s[0]), tr(L"  •  v1.13.00 FW available", L"  •  可迁移至 v1.13.00"));
         if (state.pid==0x00F1) {

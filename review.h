@@ -54,8 +54,8 @@ static void suiteInfo(void){
     suiteBox(buf);
 }
 static void suiteDescribe(wchar_t *out, size_t count) {
-    formatWide(out,count,L"%ls | offline=%d | PID=%04X | fwRead=%d | tableRead=%d | activeRead=%d | active=%d | rateRead=%d | Hz=%d | curveRead=%d | extension=%d",
-        SUITE_NAME L" | edition=" SUITE_ID, !!offline,(unsigned)state.pid,!!state.fwOK,!!state.stagesOK,!!state.activeStageOK,
+    formatWide(out,count,L"%ls | offline=%d | PID=%04X | usbSpeed=%d | fwRead=%d | tableRead=%d | activeRead=%d | active=%d | rateRead=%d | Hz=%d | curveRead=%d | extension=%d",
+        SUITE_NAME L" | edition=" SUITE_ID, !!offline,(unsigned)state.pid,state.usbSpeed,!!state.fwOK,!!state.stagesOK,!!state.activeStageOK,
         state.activeStageOK?state.activeStage:-1,!!state.valid[0],state.valid[0]?state.value[0]:-1,!!state.customCurveOK,state.hook);
 }
 static void suiteDiagnostic(void){
