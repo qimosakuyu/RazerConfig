@@ -6,7 +6,7 @@
 #include <stdlib.h>
 
 enum { DONE = WM_APP + 1, TABGET = 0x130B, TBSETPOS = WM_USER + 5, TBPOS = WM_USER, TIMER_WATCH = 11, TIMER_WAKE_RETRY = 12, TIMER_HOTPLUG_RETRY = 13 };
-enum Action { SCAN, OPEN_DEVICE, APPLY_CONFIG, MAPPING, FS_APPLY, FS_RESET, FS_REFRESH };
+enum Action { SCAN, OPEN_DEVICE, APPLY_CONFIG, MAPPING, FS_APPLY, FS_RESET, FS_REFRESH, WL_TOGGLE, WL_RESET, WL_REFRESH };
 
 static void formatWide(wchar_t *out, size_t count, const wchar_t *fmt, ...) {
     va_list args;
@@ -44,6 +44,7 @@ typedef struct {
     int usbSpeed;
     int hook;
     FrameSyncInfo fs;
+    WiredLateReadInfo wl;
     AuthFingerprintInfo auth;
     int threshOK[4], thresh[4], customCurveOK;
     float customCurve[CURVE_POINTS];
@@ -69,7 +70,7 @@ typedef struct {
     float desiredCurve[CURVE_POINTS];
     unsigned char desiredTable[38];
     int wirelessNoReply;
-    int fsMode, fsMargin, fsSpan, fsResetFault, fsOk;
+    int fsMode, fsMargin, fsSpan, fsResetFault, fsOk, wlEnable, wlOk;
     wchar_t wanted[512], draftPath[512];
     Snapshot before, after;
 } Job;
@@ -303,6 +304,7 @@ static void readAll(Snapshot *s) {
     if (s->isRxPollingProxy && s->hook == 1) s->spiAllowed = 1;
     if ((s->spiAllowed || s->spiPaw3399 || s->spiFocusX26k || s->spiPmw3389) && s->hook == 1) {
         if (s->spiAllowed) refreshFs(&s->fs);
+        readWiredLateRead(&s->wl);
         readAuthFingerprint(&s->auth);
     }
     s->hasAsymLod = probeLodAsymSupported();
@@ -460,6 +462,24 @@ static DWORD WINAPI perform(void *arg) {
         }
         if (!frameSyncLocksFps(fs) && job.after.hook == 1)
             job.after.valid[2] = readSetting(2, &job.after.value[2]);
+    } else if (job.action == WL_TOGGLE || job.action == WL_RESET || job.action == WL_REFRESH) {
+        WiredLateReadInfo fresh = {0};
+        int ack = 1;
+        job.after = job.before;
+        job.wlOk = 0;
+        if (job.action == WL_TOGGLE) {
+            ack = writeWiredLateReadEnable(job.wlEnable, job.wlEnable ? 1 : 0);
+        } else if (job.action == WL_RESET) {
+            ack = resetWiredLateReadTelemetry();
+        }
+        if (readWiredLateRead(&fresh)) {
+            job.after.wl = fresh;
+            if (job.action == WL_TOGGLE) {
+                job.wlOk = ack && (((fresh.flags & WL_FLAG_ENABLE) != 0) == (job.wlEnable != 0));
+            } else {
+                job.wlOk = ack;
+            }
+        }
     } else {
         job.modeChanged = 0;
         /* Phase 1: DPI stages & native settings (which may reload sensor mode tables). */
@@ -822,6 +842,46 @@ static void renderFrameSync(void) {
     EnableWindow(ui(604), canWrite);
     EnableWindow(ui(605), canWrite);
     EnableWindow(ui(606), canRead);
+    if (ui(620)) {
+        int wlCanRead = online && state.wl.supported;
+        int wlCanWrite = isDeviceEditable() && state.wl.supported;
+        int wlEn = (state.wl.flags & WL_FLAG_ENABLE) != 0;
+        int wlArm = (state.wl.flags & WL_FLAG_HW_ARMED) != 0;
+        int wlLock = (state.wl.flags & WL_FLAG_LOCKED) != 0;
+        if (wlCanRead) {
+            wchar_t tel[320];
+            unsigned int total = state.wl.hitCnt + state.wl.missCnt;
+            unsigned int pct10 = total ? (unsigned int)((state.wl.hitCnt * 1000ULL + total / 2U) / total) : 0U;
+            SetWindowTextW(ui(620), wlEn
+                ? tr(L"Wired Late-Read ON (zero Flash writes; resets OFF on flash/power loss).",
+                     L"有线晚读锁相已开启（零 Flash 写入；刷机或彻底失电默认关闭，电池未断电时高区 SRAM 保持）。")
+                : tr(L"Wired Late-Read supported (currently OFF, stock 680us timing).",
+                     L"已检测到有线晚读锁相固件（当前关闭，按原厂 680us 时序运行）。"));
+            SetWindowTextW(ui(621), wlEn
+                ? tr(L"Disable Late-Read", L"关闭有线晚读")
+                : tr(L"Enable Late-Read", L"开启有线晚读"));
+            formatArray(tel,
+                tr(L"State: EN=%d ARM=%d LOCK=%d | Delay: %uus (range %u..%uus)\n"
+                   L"EP1 Load: %uus | Host Wait: %uus | Hit/Miss: %u/%u (%u.%u%%)",
+                   L"状态：EN=%d ARM=%d LOCK=%d ｜ 晚读延迟：%uus（范围 %u..%uus）\n"
+                   L"EP1 装载：%uus ｜ 主机等待：%uus ｜ 命中/回退：%u/%u（%u.%u%%）"),
+                wlEn, wlArm, wlLock, state.wl.delayUs, state.wl.minDelayUs, state.wl.maxDelayUs,
+                state.wl.lastLoadRelUs, state.wl.lastWaitUs, state.wl.hitCnt, state.wl.missCnt,
+                pct10 / 10U, pct10 % 10U);
+            SetWindowTextW(ui(624), tel);
+        } else {
+            SetWindowTextW(ui(620), tr(
+                L"Wired Late-Read unavailable (requires patched 0B:86 op=0x13/0x14 firmware).",
+                L"当前固件不支持有线晚读锁相（需刷入带 0B:86 op=0x13/0x14 的定制固件）。"));
+            SetWindowTextW(ui(621), tr(L"Enable Late-Read", L"开启有线晚读"));
+            SetWindowTextW(ui(624), tr(
+                L"No Wired Late-Read telemetry available on current device.",
+                L"当前设备未返回有线晚读锁相遥测数据。"));
+        }
+        EnableWindow(ui(621), wlCanWrite);
+        EnableWindow(ui(622), wlCanWrite);
+        EnableWindow(ui(623), wlCanRead);
+    }
     if (ui(202)) {
         int fsActive = frameSyncLocksFps(&state.fs);
         EnableWindow(ui(202), editable && state.hook == 1 && state.valid[2] && !fsActive);

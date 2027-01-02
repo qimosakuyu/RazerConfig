@@ -90,6 +90,30 @@ int readFrameSync(FrameSyncInfo *info);
 int writeFrameSyncConfig(int mode, int targetMargin, int pSpan, int resetFault);
 int resetFrameSyncTelemetry(void);
 
+#define WL_FLAG_ENABLE    (1U << 0)
+#define WL_FLAG_HW_ARMED  (1U << 1)
+#define WL_FLAG_LOCKED    (1U << 2)
+#define WL_FLAG_MANUAL    (1U << 3)
+
+typedef struct {
+    int supported;
+    unsigned char flags;
+    unsigned int delayUs;
+    unsigned int lastLoadRelUs;
+    unsigned int lastWaitUs;
+    unsigned int minWaitUs;
+    unsigned int maxWaitUs;
+    unsigned int missCnt;
+    unsigned int hitCnt;
+    unsigned int onTimeStreak;
+    unsigned int minDelayUs;
+    unsigned int maxDelayUs;
+} WiredLateReadInfo;
+
+int readWiredLateRead(WiredLateReadInfo *info);
+int writeWiredLateReadEnable(int enable, int resetStats);
+int resetWiredLateReadTelemetry(void);
+
 typedef struct {
     int verified;
     unsigned char protoVer;

@@ -1461,6 +1461,50 @@ int resetFrameSyncTelemetry(void)
     return commandStatus(11, 0x86, a, 4, out, NULL) && out[0] == 0xAA;
 }
 
+int readWiredLateRead(WiredLateReadInfo *info)
+{
+    Byte a[24], out[80];
+    int st = 0;
+    if (!info || !deviceAllowsSpiRest()) return 0;
+    memset(info, 0, sizeof *info);
+    memset(a, 0, sizeof a);
+    a[0] = 0x14;
+    if (!commandStatus(11, 0x86, a, 24, out, &st) || out[0] != 0xAA) return 0;
+    info->supported     = 1;
+    info->flags         = out[1];
+    info->delayUs       = (unsigned int)out[2]  | ((unsigned int)out[3]  << 8);
+    info->lastLoadRelUs = (unsigned int)out[4]  | ((unsigned int)out[5]  << 8);
+    info->lastWaitUs    = (unsigned int)out[6]  | ((unsigned int)out[7]  << 8);
+    info->minWaitUs     = (unsigned int)out[8]  | ((unsigned int)out[9]  << 8);
+    info->maxWaitUs     = (unsigned int)out[10] | ((unsigned int)out[11] << 8);
+    info->missCnt       = (unsigned int)out[12] | ((unsigned int)out[13] << 8);
+    info->hitCnt        = (unsigned int)out[14] | ((unsigned int)out[15] << 8) |
+                          ((unsigned int)out[16] << 16) | ((unsigned int)out[17] << 24);
+    info->onTimeStreak  = (unsigned int)out[18] | ((unsigned int)out[19] << 8);
+    info->minDelayUs    = (unsigned int)out[20] | ((unsigned int)out[21] << 8);
+    info->maxDelayUs    = (unsigned int)out[22] | ((unsigned int)out[23] << 8);
+    return 1;
+}
+
+int writeWiredLateReadEnable(int enable, int resetStats)
+{
+    Byte a[24], out[80];
+    Byte reqFlags = (Byte)((enable ? WL_FLAG_ENABLE : 0U) | (resetStats ? 0x04U : 0U));
+    if (!deviceAllowsSpiRest()) return 0;
+    memset(a, 0, sizeof a);
+    a[0] = 0x13;
+    a[1] = reqFlags;
+    if (!commandStatus(11, 0x86, a, 24, out, NULL) || out[0] != 0xAA) return 0;
+    return ((out[1] & WL_FLAG_ENABLE) != 0) == (enable != 0);
+}
+
+int resetWiredLateReadTelemetry(void)
+{
+    Byte a[4] = {0x15, 0, 0, 0}, out[80];
+    if (!deviceAllowsSpiRest()) return 0;
+    return commandStatus(11, 0x86, a, 4, out, NULL) && out[0] == 0xAA;
+}
+
 int readAuthFingerprint(AuthFingerprintInfo *info)
 {
     Byte a[17], out[80];

@@ -1,4 +1,4 @@
-#define SUITE_RELEASE L"v1.0.9"
+#define SUITE_RELEASE L"v1.0.10"
 #if SUITE_PRODUCT == 1
 #define SUITE_NAME L"RazerConfig-" SUITE_RELEASE
 #define SUITE_ROLE tr(L"Main | Everyday settings", L"主力版 · 日常调参")

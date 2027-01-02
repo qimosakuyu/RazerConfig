@@ -227,21 +227,27 @@ static void layoutMapping(void)
 
 static void layoutFrameSync(void)
 {
-    layoutControl(4, -1, L"BUTTON", layoutText(L"Hardware Frame Sync (v1.17.00+)", L"硬件帧同步（v1.17.00+）"),
-        BS_GROUPBOX, 0, 25, 118, 393, 128);
-    layoutLabel(4, 600, L"", 40, 134, 365, 22);
-    layoutLabel(4, -1, layoutText(L"Mode", L"同步模式"), 40, 163, 88, 12);
-    layoutCombo(4, 601, 134, 160, 268);
-    layoutLabel(4, -1, layoutText(L"Target lead (us)", L"目标提前量 (us)"), 40, 189, 88, 12);
-    layoutEdit(4, 602, 134, 186, 52, 0);
-    layoutLabel(4, -1, layoutText(L"P span (steps)", L"周期调节窗 (步)"), 220, 189, 116, 12);
-    layoutEdit(4, 603, 350, 186, 52, 0);
-    layoutButton(4, 604, layoutText(L"Apply Frame Sync", L"应用帧同步"), 40, 214, 112, 18);
-    layoutButton(4, 605, layoutText(L"Reset Stats / Fault", L"清零统计 / 故障"), 162, 214, 120, 18);
-    layoutButton(4, 606, layoutText(L"Refresh Telemetry", L"刷新遥测"), 292, 214, 110, 18);
-    layoutControl(4, -1, L"BUTTON", layoutText(L"Live Telemetry (0B:86 op=0x11)", L"实时锁相遥测（0B:86 op=0x11）"),
-        BS_GROUPBOX, 0, 25, 254, 393, 123);
-    layoutLabel(4, 607, L"", 40, 272, 365, 96);
+    layoutControl(4, -1, L"BUTTON", layoutText(L"Wireless Frame Sync (v1.17.00+)", L"无线硬件帧同步（v1.17.00+）"),
+        BS_GROUPBOX, 0, 25, 118, 393, 152);
+    layoutLabel(4, 600, L"", 40, 132, 365, 18);
+    layoutLabel(4, -1, layoutText(L"Mode", L"同步模式"), 40, 155, 88, 12);
+    layoutCombo(4, 601, 134, 152, 268);
+    layoutLabel(4, -1, layoutText(L"Target lead (us)", L"目标提前量 (us)"), 40, 177, 88, 12);
+    layoutEdit(4, 602, 134, 174, 52, 0);
+    layoutLabel(4, -1, layoutText(L"P span (steps)", L"周期调节窗 (步)"), 220, 177, 116, 12);
+    layoutEdit(4, 603, 350, 174, 52, 0);
+    layoutButton(4, 604, layoutText(L"Apply Frame Sync", L"应用帧同步"), 40, 196, 112, 16);
+    layoutButton(4, 605, layoutText(L"Reset Stats / Fault", L"清零统计 / 故障"), 162, 196, 120, 16);
+    layoutButton(4, 606, layoutText(L"Refresh Telemetry", L"刷新遥测"), 292, 196, 110, 16);
+    layoutLabel(4, 607, L"", 40, 216, 365, 48);
+
+    layoutControl(4, -1, L"BUTTON", layoutText(L"Wired USB SOF Late-Read (0B:86 op=0x13/0x14)", L"有线 USB SOF 晚读锁相（0B:86 op=0x13/0x14）"),
+        BS_GROUPBOX, 0, 25, 276, 393, 102);
+    layoutLabel(4, 620, L"", 40, 290, 365, 14);
+    layoutButton(4, 621, layoutText(L"Enable Late-Read", L"开启有线晚读"), 40, 308, 114, 18);
+    layoutButton(4, 622, layoutText(L"Reset Stats", L"清零统计"), 162, 308, 114, 18);
+    layoutButton(4, 623, layoutText(L"Refresh Telemetry", L"刷新遥测"), 284, 308, 114, 18);
+    layoutLabel(4, 624, L"", 40, 330, 365, 42);
 }
 
 static void layoutToolsExtra(void)

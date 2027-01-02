@@ -5,13 +5,13 @@
 > [完整风险和责任边界 / Read before use](DISCLAIMER.md) · [许可 / License](LICENSE) · [反馈 / Issues](https://github.com/qimosakuyu/RazerConfig/issues)
 > Unofficial Windows configuration tool. Settings may be lost or impair input. Offline checks only; no hardware validation.
 
-**v1.0.9 · Windows x64** · [RazerConfig.exe](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.9/RazerConfig.exe) · [SHA256SUMS.txt](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.9/SHA256SUMS.txt) · [Release](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.9)
+**v1.0.10 · Windows x64** · [RazerConfig.exe](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.10/RazerConfig.exe) · [SHA256SUMS.txt](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.10/SHA256SUMS.txt) · [Release](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.10)
 
-377,856 B · SHA-256: `1ec88d2541d83e3eba06b59eec12c97f47293c9ca1995aedf79341541e6acdf8`
+384,000 B · SHA-256: `57e34b3b6973ccce97d48a860fab0ab122da9ad2b61a899cc19703571619bfa3`
 
 PowerShell：`Get-FileHash .\RazerConfig.exe -Algorithm SHA256`，核对一致后再运行。仅离线验证，未做真机验收。 / Offline tests only; not hardware tested.
 
-> **日常主力版 / Main · v1.0.9 正式版** · [版本、校验与适用范围 / Verification](VERIFICATION.md)
+> **日常主力版 / Main · v1.0.10 正式版** · [版本、校验与适用范围 / Verification](VERIFICATION.md)
 
 | 工具 / Tool | 适用范围 / Scope |
 |---|---|
@@ -30,6 +30,7 @@ Windows x64。同一时间只运行一套。普通调参不用刷固件；DPI、
 | [v1.0.7](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) | `RazerConfig.exe` · 231,936 B | `ecf55a63592bc5dc0d35a18935189cf2f1104072faf05dd58cfb00b939e60ccf` | 无 / No |
 | [v1.0.8-rc3](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.8-rc3) | `RazerConfig.exe` · 337,408 B | `4222526b21c7d22f5e1493028753a3095a87c6c698dbfe801a13f7513f74df47` | 有 / Yes |
 | [v1.0.8](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.8) | `RazerConfig.exe` · 373,760 B | `8ab765965f6d8d08dd0bccb7c6dbb25ec7448884ef0f5737c9d276a17d88e11a` | 有 / Yes |
+| [v1.0.9](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.9) | `RazerConfig.exe` · 377,856 B | `1ec88d2541d83e3eba06b59eec12c97f47293c9ca1995aedf79341541e6acdf8` | 有 / Yes |
 
 - **v1.0.7**：历史发行说明：4533 项设置检查、183 项传输检查，本轮未重跑旧标签。
 - **v1.0.8-rc3**：公开预发：4638 项设置检查、292 项传输检查与双语自测；[CI Gate #52047214592](https://github.com/qimosakuyu/RazerConfig/actions/runs/52047214592)。该版测试口径的回报率日志为 26 条 PASS，旧 rc2 的 25 条不适用。

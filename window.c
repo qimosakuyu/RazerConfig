@@ -802,6 +802,25 @@ static void done(void) {
         }
         inputsChanged();
         status(job.fsOk ? tr(L"Frame Sync telemetry refreshed.", L"硬件帧同步遥测已刷新。") : tr(L"Frame Sync telemetry read failed.", L"硬件帧同步遥测读取失败。"));
+    } else if (action == WL_TOGGLE) {
+        renderFrameSync();
+        if (job.wlOk) {
+            status(job.wlEnable
+                ? tr(L"Wired SOF Late-Read enabled.", L"有线晚读锁相已开启并回读确认。")
+                : tr(L"Wired SOF Late-Read disabled.", L"有线晚读锁相已关闭并恢复原厂时序。"));
+        } else {
+            status(tr(L"Wired SOF Late-Read toggle failed.", L"有线晚读锁相切换失败。"));
+        }
+    } else if (action == WL_RESET) {
+        renderFrameSync();
+        status(job.wlOk
+            ? tr(L"Wired SOF Late-Read stats reset.", L"有线晚读锁相统计已清零。")
+            : tr(L"Wired SOF Late-Read reset failed.", L"有线晚读锁相统计清零失败。"));
+    } else if (action == WL_REFRESH) {
+        renderFrameSync();
+        status(job.wlOk
+            ? tr(L"Wired SOF Late-Read telemetry refreshed.", L"有线晚读锁相遥测已刷新。")
+            : tr(L"Wired SOF Late-Read telemetry read failed.", L"有线晚读锁相遥测读取失败。"));
     } else if (action == APPLY_CONFIG) {
         int rollbackWarn = lastPresetRollbackFailed() || lastLodRollbackFailed() || lastCurveRestoreFailed();
         int finalVerified = verifyFinalApplySnapshot(&job);
@@ -1062,6 +1081,42 @@ static void handleControl(int id, int event) {
         if (!confirmSynapseWriteSafe()) return;
         if (busy || offline) return;
         memset(&job, 0, sizeof job); job.before = state; begin(FS_RESET); return;
+    }
+    if (id == 621 && event == BN_CLICKED) {
+        int wantEnable = (state.wl.flags & WL_FLAG_ENABLE) ? 0 : 1;
+        if (!isDeviceEditable() || !state.wl.supported) return;
+        if (offline) {
+            if (wantEnable) {
+                state.wl.flags = (unsigned char)(WL_FLAG_ENABLE | WL_FLAG_HW_ARMED | WL_FLAG_LOCKED);
+                state.wl.delayUs = 775; state.wl.lastLoadRelUs = 922; state.wl.lastWaitUs = 712;
+                state.wl.hitCnt = 10509; state.wl.missCnt = 45;
+            } else {
+                state.wl.flags = 0; state.wl.delayUs = 680;
+            }
+            renderFrameSync();
+            status(wantEnable ? tr(L"Offline preview Wired Late-Read enabled.", L"离线预览有线晚读锁相已开启。")
+                              : tr(L"Offline preview Wired Late-Read disabled.", L"离线预览有线晚读锁相已关闭。"));
+            return;
+        }
+        if (!confirmSynapseWriteSafe() || busy) return;
+        memset(&job, 0, sizeof job); job.before = state; job.wlEnable = wantEnable; begin(WL_TOGGLE); return;
+    }
+    if (id == 622 && event == BN_CLICKED) {
+        if (!isDeviceEditable() || !state.wl.supported) return;
+        if (offline) {
+            state.wl.hitCnt = 0; state.wl.missCnt = 0; state.wl.onTimeStreak = 0;
+            renderFrameSync(); status(tr(L"Offline preview Wired Late-Read stats reset.", L"离线预览有线晚读锁相统计已清零。")); return;
+        }
+        if (!confirmSynapseWriteSafe() || busy) return;
+        memset(&job, 0, sizeof job); job.before = state; begin(WL_RESET); return;
+    }
+    if (id == 623 && event == BN_CLICKED) {
+        if (!online || !state.wl.supported) return;
+        if (offline) {
+            renderFrameSync(); status(tr(L"Offline preview Wired Late-Read refreshed.", L"离线预览有线晚读锁相遥测已刷新。")); return;
+        }
+        if (busy) return;
+        memset(&job, 0, sizeof job); job.before = state; begin(WL_REFRESH); return;
     }
     if (handleToolsExtraCommand(id, event)) return;
     if (!isDeviceEditable()) return;

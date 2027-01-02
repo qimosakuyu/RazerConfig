@@ -352,7 +352,7 @@ static int minReplyLen(int cls, int cmd, int reqLen) {
     if (cls == 0x00 && cmd == 0x93) return 8;
     if (cls == 0x00 && (cmd == 0x85 || cmd == 0xb8 || cmd == 0xba)) return 1;
     if (cls == 0x00 && (cmd == 0x05 || cmd == 0x40)) return 0;
-    if (cls == 0x0b && cmd == 0x86) return reqLen == 25 ? 25 : (reqLen == 17 ? 17 : (reqLen == 6 ? 5 : 4));
+    if (cls == 0x0b && cmd == 0x86) return reqLen == 25 ? 25 : (reqLen == 24 ? 24 : (reqLen == 17 ? 17 : (reqLen == 6 ? 5 : 4)));
     if (cls == 0x0b && cmd == 0x8b) return 4;
     if (cls == 0x0b && cmd == 0x85) return 5;
     if (cls == 0x04 && cmd == 0x85) return 5;
@@ -469,6 +469,12 @@ static int exchangeChecked(HANDLE h, int txid, int cls, int cmd, const BYTE *arg
         } else if (len == 25 && t[9] == 0x11) {
             readOnly = 1;
         } else if (len == 4 && t[9] == 0x12) {
+            readOnly = 0;
+        } else if (len == 24 && t[9] == 0x13) {
+            readOnly = 0;
+        } else if (len == 24 && t[9] == 0x14) {
+            readOnly = 1;
+        } else if (len == 4 && t[9] == 0x15) {
             readOnly = 0;
         } else {
             if (replyStatus) *replyStatus = 5;

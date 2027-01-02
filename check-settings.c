@@ -93,6 +93,9 @@ int receiverCommand(int cls, int cmd, B *a, int n, B out[80]) {
 
 static B mockFsFlags = 0x13, mockFsMargin = 18, mockFsSpan = 6, mockFsLastReqFlags = 0;
 static int mockFsResetCnt = 0, mockFsBadReply = 0, mockAuthBadChk = 0;
+static B mockWlFlags = 0x00, mockWlLastReqFlags = 0;
+static int mockWlResetCnt = 0, mockWlBadReply = 0;
+static unsigned int mockWlDelayUs = 685;
 
 int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
     int i, k, p, ok = 0, st = 5;
@@ -136,6 +139,43 @@ int commandStatus(int cls, int cmd, B *a, int n, B out[80], int *outStatus) {
     if (cls == 11 && cmd == 0x86 && n == 4 && a[0] == 0x12) {
         if (mockNoHook) { st = 5; goto done; }
         ++writes; ++mockFsResetCnt;
+        st = 2; ok = 1;
+        out[0] = 0xAA;
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 24 && a[0] == 0x13) {
+        if (mockNoHook) { st = 5; goto done; }
+        ++writes;
+        mockWlLastReqFlags = a[1];
+        mockWlFlags = (B)((mockWlFlags & (B)(~(unsigned)WL_FLAG_ENABLE & 0xFFu)) | (a[1] & WL_FLAG_ENABLE));
+        if (a[1] & 0x04U) ++mockWlResetCnt;
+        st = 2; ok = 1;
+        out[0] = 0xAA;
+        out[1] = mockWlBadReply ? (B)(mockWlFlags ^ WL_FLAG_ENABLE) : mockWlFlags;
+        out[2] = (B)(mockWlDelayUs & 0xFFu);
+        out[3] = (B)((mockWlDelayUs >> 8) & 0xFFu);
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 24 && a[0] == 0x14) {
+        if (mockNoHook) { st = 5; goto done; }
+        st = 2; ok = 1;
+        out[0] = 0xAA; out[1] = mockWlFlags;
+        out[2] = (B)(mockWlDelayUs & 0xFFu); out[3] = (B)((mockWlDelayUs >> 8) & 0xFFu);
+        out[4] = (B)(688u & 0xFFu); out[5] = (B)((688u >> 8) & 0xFFu);
+        out[6] = 21; out[7] = 0;
+        out[8] = 18; out[9] = 0;
+        out[10] = 28; out[11] = 0;
+        out[12] = 2; out[13] = 0;
+        out[14] = (B)(123456u & 0xFFu); out[15] = (B)((123456u >> 8) & 0xFFu);
+        out[16] = (B)((123456u >> 16) & 0xFFu); out[17] = (B)((123456u >> 24) & 0xFFu);
+        out[18] = 99; out[19] = 0;
+        out[20] = (B)(675u & 0xFFu); out[21] = (B)((675u >> 8) & 0xFFu);
+        out[22] = (B)(695u & 0xFFu); out[23] = (B)((695u >> 8) & 0xFFu);
+        goto done;
+    }
+    if (cls == 11 && cmd == 0x86 && n == 4 && a[0] == 0x15) {
+        if (mockNoHook) { st = 5; goto done; }
+        ++writes; ++mockWlResetCnt;
         st = 2; ok = 1;
         out[0] = 0xAA;
         goto done;
@@ -1189,6 +1229,31 @@ int main(void) {
         CHECK(writeSetting(2, 4) && readSetting(2, &v) && v == 4 && mockV4pFps == 4 && (mockV4pFlags & 0x08));
         CHECK(writeSetting(2, 2) && readSetting(2, &v) && v == 0 && mockV4pFps == 0 && !(mockV4pFlags & 0x08));
         mockV4pPersistSupported = 0; pid = 0x00C1;
+        /* Wired SOF Late-Read (0B:86 op=0x13/0x14/0x15) offline unit tests */
+        {
+            WiredLateReadInfo wl;
+            int wBefore;
+            pid = 0x00C0; mockNoHook = 0; mockWlFlags = WL_FLAG_HW_ARMED | WL_FLAG_LOCKED;
+            mockWlResetCnt = 0; mockWlBadReply = 0; mockWlDelayUs = 685;
+            CHECK(readWiredLateRead(&wl) && wl.supported == 1);
+            CHECK(wl.flags == (WL_FLAG_HW_ARMED | WL_FLAG_LOCKED) && wl.delayUs == 685);
+            CHECK(wl.lastLoadRelUs == 688 && wl.lastWaitUs == 21 && wl.minWaitUs == 18 && wl.maxWaitUs == 28);
+            CHECK(wl.missCnt == 2 && wl.hitCnt == 123456u && wl.onTimeStreak == 99);
+            CHECK(wl.minDelayUs == 675 && wl.maxDelayUs == 695);
+            CHECK(writeWiredLateReadEnable(1, 0) && (mockWlFlags & WL_FLAG_ENABLE) && mockWlLastReqFlags == WL_FLAG_ENABLE);
+            CHECK(writeWiredLateReadEnable(1, 1) && mockWlLastReqFlags == (WL_FLAG_ENABLE | 0x04U) && mockWlResetCnt == 1);
+            CHECK(writeWiredLateReadEnable(0, 0) && !(mockWlFlags & WL_FLAG_ENABLE));
+            mockWlBadReply = 1;
+            CHECK(!writeWiredLateReadEnable(1, 0));
+            mockWlBadReply = 0;
+            CHECK(resetWiredLateReadTelemetry() && mockWlResetCnt == 2);
+            mockNoHook = 1;
+            CHECK(!readWiredLateRead(&wl) && !writeWiredLateReadEnable(1, 0) && !resetWiredLateReadTelemetry());
+            mockNoHook = 0;
+            pid = 0x006C; wBefore = writes;
+            CHECK(!readWiredLateRead(&wl) && !writeWiredLateReadEnable(1, 0) && !resetWiredLateReadTelemetry() && writes == wBefore);
+            pid = 0x00C1;
+        }
     }
     return 0;
 }

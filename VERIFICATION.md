@@ -1,8 +1,8 @@
 # RazerConfig · 日常主力版 / Main
 
-**v1.0.9 · Windows x64** · [RazerConfig.exe](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.9/RazerConfig.exe) · [SHA256SUMS.txt](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.9/SHA256SUMS.txt) · [Release](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.9)
+**v1.0.10 · Windows x64** · [RazerConfig.exe](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.10/RazerConfig.exe) · [SHA256SUMS.txt](https://github.com/qimosakuyu/RazerConfig/releases/download/v1.0.10/SHA256SUMS.txt) · [Release](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.10)
 
-377,856 B · SHA-256: `1ec88d2541d83e3eba06b59eec12c97f47293c9ca1995aedf79341541e6acdf8`
+384,000 B · SHA-256: `57e34b3b6973ccce97d48a860fab0ab122da9ad2b61a899cc19703571619bfa3`
 
 PowerShell：`Get-FileHash .\RazerConfig.exe -Algorithm SHA256`，核对一致后再运行。仅离线验证，未做真机验收。 / Offline tests only; not hardware tested.
 
@@ -18,6 +18,7 @@ PowerShell：`Get-FileHash .\RazerConfig.exe -Algorithm SHA256`，核对一致�
 - [v1.0.7](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.7) · RazerConfig.exe · `sha256:ecf55a63592bc5dc0d35a18935189cf2f1104072faf05dd58cfb00b939e60ccf`
 - [v1.0.8-rc3](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.8-rc3) · RazerConfig.exe · `sha256:4222526b21c7d22f5e1493028753a3095a87c6c698dbfe801a13f7513f74df47`
 - [v1.0.8](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.8) · RazerConfig.exe · `sha256:8ab765965f6d8d08dd0bccb7c6dbb25ec7448884ef0f5737c9d276a17d88e11a`
+- [v1.0.9](https://github.com/qimosakuyu/RazerConfig/releases/tag/v1.0.9) · RazerConfig.exe · `sha256:1ec88d2541d83e3eba06b59eec12c97f47293c9ca1995aedf79341541e6acdf8`
 
 以上校验值只对应各自标签下的 EXE，不适用于本次正式版或本地重编文件。
 
