@@ -849,7 +849,7 @@ static void renderFrameSync(void) {
         int wlArm = (state.wl.flags & WL_FLAG_HW_ARMED) != 0;
         int wlLock = (state.wl.flags & WL_FLAG_LOCKED) != 0;
         if (wlCanRead) {
-            wchar_t tel[320];
+            wchar_t wlTel[320];
             unsigned int total = state.wl.hitCnt + state.wl.missCnt;
             unsigned int pct10 = total ? (unsigned int)((state.wl.hitCnt * 1000ULL + total / 2U) / total) : 0U;
             SetWindowTextW(ui(620), wlEn
@@ -860,7 +860,7 @@ static void renderFrameSync(void) {
             SetWindowTextW(ui(621), wlEn
                 ? tr(L"Disable Late-Read", L"关闭有线晚读")
                 : tr(L"Enable Late-Read", L"开启有线晚读"));
-            formatArray(tel,
+            formatArray(wlTel,
                 tr(L"State: EN=%d ARM=%d LOCK=%d | Delay: %uus (range %u..%uus)\n"
                    L"EP1 Load: %uus | Host Wait: %uus | Hit/Miss: %u/%u (%u.%u%%)",
                    L"状态：EN=%d ARM=%d LOCK=%d ｜ 晚读延迟：%uus（范围 %u..%uus）\n"
@@ -868,7 +868,7 @@ static void renderFrameSync(void) {
                 wlEn, wlArm, wlLock, state.wl.delayUs, state.wl.minDelayUs, state.wl.maxDelayUs,
                 state.wl.lastLoadRelUs, state.wl.lastWaitUs, state.wl.hitCnt, state.wl.missCnt,
                 pct10 / 10U, pct10 % 10U);
-            SetWindowTextW(ui(624), tel);
+            SetWindowTextW(ui(624), wlTel);
         } else {
             SetWindowTextW(ui(620), tr(
                 L"Wired Late-Read unavailable (requires patched 0B:86 op=0x13/0x14 firmware).",
